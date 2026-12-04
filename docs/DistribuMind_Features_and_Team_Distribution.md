@@ -1,6 +1,6 @@
 # DistribuMind --- Features Documentation & Team Task Distribution
 
-> **المصدر:** DistribuMind - Project Documentation.pdf\
+> **المصدر:** DistribuMind - Project Documentation.pdf
 > **الغرض:** توثيق الـ Features ووصف وظيفة كل واحدة، ثم اقتراح تقسيم
 > عملي للشغل على فريق مكوّن من 6 أشخاص: 4 Backend، و1 Frontend، و1 AI.
 
