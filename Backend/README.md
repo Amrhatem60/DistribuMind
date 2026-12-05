@@ -18,7 +18,7 @@ The existing JPA entities remain in each module's `domain/model` package to pres
 
 ## Requirements
 
-- Java 17+
+- Java 25 (LTS)
 - Maven 3.9+
 - Docker Desktop (for local PostgreSQL)
 
