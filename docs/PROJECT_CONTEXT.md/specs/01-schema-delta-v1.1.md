@@ -3,6 +3,14 @@
 **Status:** Approved by team (4 Dec 2026) · **Applies to:** `Flyway V1__init.sql` (written once, after this delta)
 **Result:** 37 tables → **44 tables**. After V1 is merged nobody edits it; every change is `V2__...`, `V3__...`.
 
+**Implementation mapping:** This document records the approved business target, not the
+physical naming of the subsequently versioned schema. The implemented physical schema
+is defined by Backend migrations V1–V12 and
+[`database-design-and-erd.md`](../database/database-design-and-erd.md). In particular,
+the implementation keeps `stock_balances.quantity` and its surrogate `id`, adds
+`reserved_qty`, and records whether an average cost is known so legacy inventory is not
+assigned a fabricated cost.
+
 ## 0. Confirmed decisions
 
 | # | Decision |

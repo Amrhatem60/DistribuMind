@@ -1,0 +1,492 @@
+erDiagram
+    units {
+        uuid id PK
+        varchar(30) code UK
+        varchar(80) name
+        boolean allows_decimal
+    }
+    categories {
+        uuid id PK
+        varchar(100) name
+        varchar(500) description
+        uuid parent_id FK
+        boolean active
+    }
+    products {
+        uuid id PK
+        varchar(150) name
+        varchar(60) sku UK
+        varchar(1000) description
+        uuid category_id FK
+        uuid unit_id FK
+        varchar(20) status
+        numeric(12,3) weight
+        numeric(12,3) volume
+    }
+    suppliers {
+        uuid id PK
+        varchar(160) name
+        varchar(120) contact_person
+        varchar(160) email
+        varchar(40) phone
+        varchar(500) address
+        varchar(80) tax_number UK
+        boolean active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    purchase_orders {
+        uuid id PK
+        varchar(40) po_number UK
+        uuid supplier_id FK
+        date order_date
+        date expected_delivery_date
+        varchar(1000) notes
+        varchar(20) status
+        numeric(16,2) subtotal
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    purchase_order_items {
+        uuid id PK
+        uuid purchase_order_id FK
+        uuid product_id FK
+        numeric(16,3) quantity
+        numeric(16,4) unit_cost
+        numeric(16,2) line_total
+    }
+    goods_receipts {
+        uuid id PK
+        varchar(40) receipt_number UK
+        uuid purchase_order_id FK
+        date received_date
+        uuid warehouse_id FK
+        varchar(1000) notes
+        varchar(20) status
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    goods_receipt_items {
+        uuid id PK
+        uuid goods_receipt_id FK
+        uuid purchase_order_item_id FK
+        numeric(16,3) received_quantity
+    }
+    warehouses {
+        uuid id PK
+        varchar(30) code UK
+        varchar(120) name
+        varchar(250) address
+        varchar(100) city
+        varchar(1000) description
+        boolean active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    stock_balances {
+        uuid id PK
+        uuid product_id FK
+        uuid warehouse_id FK
+        numeric(16,3) quantity
+        numeric(16,3) reserved_qty
+        numeric(14,4) avg_cost
+        boolean avg_cost_known
+        bigint version
+        timestamptz updated_at
+    }
+    stock_movements {
+        uuid id PK
+        uuid product_id FK
+        uuid warehouse_id FK
+        varchar(30) movement_type
+        numeric(16,3) quantity_delta
+        varchar(40) reference_type
+        uuid reference_id
+        varchar(500) reason
+        numeric(14,4) unit_cost
+        uuid created_by FK
+        timestamptz created_at
+    }
+    stock_transfers {
+        uuid id PK
+        uuid source_warehouse_id FK
+        uuid destination_warehouse_id FK
+        varchar(20) status
+        varchar(500) notes
+        timestamptz created_at
+        timestamptz posted_at
+        timestamptz dispatched_at
+        timestamptz received_at
+        uuid dispatched_by FK
+        uuid received_by FK
+    }
+    stock_transfer_items {
+        uuid id PK
+        uuid transfer_id FK
+        uuid product_id FK
+        numeric(16,3) quantity
+    }
+    inventory_reorder_levels {
+        uuid id PK
+        uuid product_id FK
+        uuid warehouse_id FK
+        numeric(16,3) reorder_level
+        timestamptz updated_at
+    }
+    roles {
+        uuid id PK
+        varchar(30) name UK
+    }
+    users {
+        uuid id PK
+        varchar(150) full_name
+        varchar(180) email UK
+        varchar(100) password_hash
+        boolean is_active
+        timestamptz created_at
+    }
+    user_roles {
+        uuid user_id PK, FK
+        uuid role_id PK, FK
+    }
+    refresh_tokens {
+        uuid id PK
+        uuid user_id FK
+        varchar(128) token_hash UK
+        timestamptz expires_at
+        timestamptz revoked_at
+        uuid replaced_by FK
+        timestamptz created_at
+    }
+    audit_events {
+        uuid id PK
+        uuid user_id FK
+        varchar(80) action
+        varchar(100) entity_type
+        varchar(100) entity_id
+        varchar(1000) summary
+        jsonb before_json
+        jsonb after_json
+        timestamptz created_at
+    }
+    notifications {
+        uuid id PK
+        uuid user_id FK
+        varchar(60) type
+        varchar(1000) message
+        boolean is_read
+        timestamptz created_at
+    }
+    customers {
+        uuid id PK
+        varchar(30) code UK
+        varchar(180) name
+        varchar(150) contact_name
+        varchar(30) phone
+        varchar(180) email
+        text address
+        numeric(14,2) credit_limit
+        integer payment_terms_days
+        uuid sales_rep_id FK
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    price_lists {
+        uuid id PK
+        varchar(150) name
+        char(3) currency_code
+        date valid_from
+        date valid_to
+        boolean is_active
+        uuid customer_id FK
+    }
+    price_list_items {
+        uuid id PK
+        uuid price_list_id FK
+        uuid product_id FK
+        numeric(14,3) min_qty
+        numeric(14,2) unit_price
+    }
+    sales_orders {
+        uuid id PK
+        varchar(30) order_number UK
+        uuid customer_id FK
+        uuid sales_rep_id FK
+        uuid warehouse_id FK
+        date order_date
+        date required_date
+        varchar(10) payment_type
+        varchar(30) status
+        numeric(14,2) subtotal
+        numeric(14,2) discount_total
+        numeric(14,2) total_amount
+        bigint version
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    sales_order_items {
+        uuid id PK
+        uuid sales_order_id FK
+        uuid product_id FK
+        numeric(14,3) quantity
+        numeric(14,2) unit_price
+        numeric(14,2) discount
+        numeric(14,2) line_total
+        numeric(14,3) reserved_qty
+        numeric(14,3) fulfilled_qty
+        numeric(14,3) invoiced_qty
+        numeric(14,3) returned_qty
+        numeric(14,4) unit_cost_snapshot
+    }
+    fulfilments {
+        uuid id PK
+        varchar(30) fulfilment_number UK
+        uuid sales_order_id FK
+        uuid warehouse_id FK
+        varchar(30) status
+        timestamptz fulfilled_at
+        uuid fulfilled_by FK
+        timestamptz created_at
+    }
+    fulfilment_items {
+        uuid id PK
+        uuid fulfilment_id FK
+        uuid sales_order_item_id FK
+        uuid product_id FK
+        numeric(14,3) quantity
+        numeric(14,4) unit_cost
+    }
+    invoices {
+        uuid id PK
+        varchar(30) invoice_number UK
+        uuid customer_id FK
+        uuid sales_order_id FK
+        date issue_date
+        date due_date
+        numeric(14,2) total_amount
+        numeric(14,2) amount_paid
+        varchar(30) status
+        bigint version
+        timestamptz created_at
+    }
+    invoice_items {
+        uuid id PK
+        uuid invoice_id FK
+        uuid fulfilment_item_id FK
+        uuid product_id FK
+        numeric(14,3) quantity
+        numeric(14,2) unit_price
+        numeric(14,2) line_total
+    }
+    payments {
+        uuid id PK
+        varchar(30) payment_number UK
+        uuid customer_id FK
+        date payment_date
+        numeric(14,2) amount
+        varchar(30) method
+        varchar(100) reference
+        varchar(30) status
+        bigint version
+        timestamptz created_at
+    }
+    payment_allocations {
+        uuid id PK
+        uuid payment_id FK
+        uuid invoice_id FK
+        numeric(14,2) allocated_amount
+    }
+    credit_overrides {
+        uuid id PK
+        uuid customer_id FK
+        uuid sales_order_id FK
+        uuid approved_by FK
+        numeric(14,2) previous_limit
+        numeric(14,2) override_limit
+        varchar(1000) reason
+        timestamptz created_at
+    }
+    vehicles {
+        uuid id PK
+        varchar(30) registration_number UK
+        numeric(14,3) capacity
+        varchar(20) capacity_unit
+        boolean is_active
+    }
+    delivery_plans {
+        uuid id PK
+        varchar(30) plan_number UK
+        date planned_date
+        uuid vehicle_id FK
+        uuid driver_user_id FK
+        varchar(30) status
+        numeric(14,2) delivery_cost
+        timestamptz created_at
+    }
+    delivery_stops {
+        uuid id PK
+        uuid plan_id FK
+        uuid sales_order_id FK
+        uuid fulfilment_id FK
+        integer stop_sequence
+        text address_snapshot
+        varchar(30) status
+        timestamptz delivered_at
+    }
+    returns {
+        uuid id PK
+        varchar(30) return_number UK
+        uuid customer_id FK
+        uuid sales_order_id FK
+        uuid invoice_id FK
+        varchar(30) status
+        text reason
+        timestamptz created_at
+    }
+    return_items {
+        uuid id PK
+        uuid return_id FK
+        uuid product_id FK
+        uuid sales_order_item_id FK
+        numeric(14,3) quantity
+        varchar(30) disposition
+        uuid restock_warehouse_id FK
+        text reason
+    }
+    credit_notes {
+        uuid id PK
+        varchar(30) credit_note_number UK
+        uuid invoice_id FK
+        uuid return_id FK
+        numeric(14,2) amount
+        varchar(30) status
+    }
+    demand_plans {
+        uuid id PK
+        date from_date
+        date to_date
+        integer coverage_days
+        uuid warehouse_id FK
+        varchar(100) method
+        jsonb snapshot_json
+        uuid created_by FK
+        timestamptz created_at
+    }
+    scenarios {
+        uuid id PK
+        varchar(180) name
+        varchar(100) scenario_type
+        varchar(100) baseline_period
+        timestamptz snapshot_at
+        jsonb inputs_json
+        varchar(30) status
+        text ai_summary
+        uuid created_by FK
+        timestamptz created_at
+    }
+    scenario_results {
+        uuid id PK
+        uuid scenario_id FK
+        varchar(100) metric_name
+        numeric(18,4) baseline_value
+        numeric(18,4) scenario_value
+        numeric(18,4) absolute_delta
+        numeric(18,4) percentage_delta
+        timestamptz created_at
+    }
+    system_settings {
+        varchar(100) key PK
+        varchar(500) value
+        text description
+        uuid updated_by FK
+        timestamptz updated_at
+    }
+    idempotency_keys {
+        uuid id PK
+        uuid user_id FK
+        varchar(100) operation
+        varchar(128) request_hash
+        jsonb response_json
+        timestamptz created_at
+    }
+    document_sequences {
+        varchar(30) doc_type PK
+        integer year PK
+        varchar(10) prefix
+        bigint next_value
+    }
+
+    units ||--o{ products : measures
+    categories ||--o{ categories : parent_of
+    categories ||--o{ products : classifies
+    suppliers ||--o{ purchase_orders : supplies
+    purchase_orders ||--o{ purchase_order_items : contains
+    products ||--o{ purchase_order_items : ordered
+    purchase_orders ||--o{ goods_receipts : received_as
+    goods_receipts ||--o{ goods_receipt_items : contains
+    purchase_order_items ||--o{ goods_receipt_items : received_line
+    warehouses ||--o{ goods_receipts : receives
+    products ||--o{ stock_balances : counted
+    warehouses ||--o{ stock_balances : stores
+    products ||--o{ stock_movements : moved
+    warehouses ||--o{ stock_movements : movement_site
+    users o|--o{ stock_movements : created_by
+    warehouses ||--o{ stock_transfers : transfer_source
+    warehouses ||--o{ stock_transfers : transfer_destination
+    stock_transfers ||--o{ stock_transfer_items : contains
+    products ||--o{ stock_transfer_items : transferred
+    products ||--o{ inventory_reorder_levels : threshold_for
+    warehouses ||--o{ inventory_reorder_levels : threshold_at
+    users ||--o{ user_roles : has
+    roles ||--o{ user_roles : assigned
+    users ||--o{ refresh_tokens : owns
+    refresh_tokens o|--o{ refresh_tokens : replaces
+    users o|--o{ audit_events : actor
+    users ||--o{ notifications : receives
+    users o|--o{ customers : represents
+    customers o|--o{ price_lists : specific_to
+    price_lists ||--o{ price_list_items : contains
+    products ||--o{ price_list_items : priced
+    customers ||--o{ sales_orders : places
+    users o|--o{ sales_orders : represents
+    warehouses o|--o{ sales_orders : allocated
+    sales_orders ||--o{ sales_order_items : contains
+    products ||--o{ sales_order_items : sold
+    sales_orders ||--o{ fulfilments : fulfilled_as
+    warehouses ||--o{ fulfilments : ships
+    users o|--o{ fulfilments : fulfils
+    fulfilments ||--o{ fulfilment_items : contains
+    sales_order_items ||--o{ fulfilment_items : fulfilled_line
+    products ||--o{ fulfilment_items : fulfilled_product
+    customers ||--o{ invoices : billed
+    sales_orders o|--o{ invoices : invoiced
+    invoices ||--o{ invoice_items : contains
+    fulfilment_items o|--o{ invoice_items : billed_line
+    products ||--o{ invoice_items : invoiced_product
+    customers ||--o{ payments : pays
+    payments ||--o{ payment_allocations : allocates
+    invoices ||--o{ payment_allocations : receives
+    customers ||--o{ credit_overrides : override_for
+    sales_orders o|--o{ credit_overrides : overridden_order
+    users ||--o{ credit_overrides : approves
+    vehicles o|--o{ delivery_plans : assigned
+    users o|--o{ delivery_plans : driver
+    delivery_plans ||--o{ delivery_stops : orders
+    sales_orders ||--o{ delivery_stops : delivered
+    fulfilments o|--o{ delivery_stops : fulfils
+    customers ||--o{ returns : returns
+    sales_orders ||--o{ returns : returned_order
+    invoices o|--o{ returns : returned_invoice
+    returns ||--o{ return_items : contains
+    products ||--o{ return_items : returned_product
+    sales_order_items ||--o{ return_items : sold_line
+    warehouses o|--o{ return_items : restocked_at
+    invoices ||--o{ credit_notes : credited
+    returns o|--o{ credit_notes : source_return
+    warehouses o|--o{ demand_plans : planned_for
+    users o|--o{ demand_plans : created_by
+    scenarios ||--o{ scenario_results : produces
+    users o|--o{ scenarios : created_by
+    users o|--o{ system_settings : updates
+    users ||--o{ idempotency_keys : owns
