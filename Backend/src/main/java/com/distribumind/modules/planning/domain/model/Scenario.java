@@ -1,0 +1,74 @@
+package com.distribumind.modules.planning.domain.model;
+
+import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+
+@Entity
+@Table(name = "scenarios")
+public class Scenario {
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private UUID id;
+
+    @Column(nullable = false, length = 180)
+    private String name;
+
+    @Column(name = "scenario_type", nullable = false, length = 100)
+    private String scenarioType;
+
+    @Column(name = "baseline_period", length = 100)
+    private String baselinePeriod;
+
+    @Column(name = "snapshot_at", nullable = false)
+    private Instant snapshotAt;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "inputs_json", nullable = false, columnDefinition = "jsonb")
+    private Map<String, Object> inputs;
+
+    @Column(nullable = false, length = 30)
+    private String status = "DRAFT";
+
+    @Column(name = "ai_summary", columnDefinition = "text")
+    private String aiSummary;
+
+    @Column(name = "created_by")
+    private UUID createdBy;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    protected Scenario() {}
+
+    public Scenario(String name, String scenarioType, String baselinePeriod,
+                    Map<String, Object> inputs, UUID createdBy) {
+        this.name = name;
+        this.scenarioType = scenarioType;
+        this.baselinePeriod = baselinePeriod;
+        this.inputs = inputs;
+        this.createdBy = createdBy;
+    }
+
+    @PrePersist
+    void onCreate() {
+        Instant now = Instant.now();
+        snapshotAt = now;
+        createdAt = now;
+    }
+
+    public void setStatus(String status) { this.status = status; }
+    public void setAiSummary(String aiSummary) { this.aiSummary = aiSummary; }
+    public UUID getId() { return id; }
+    public String getName() { return name; }
+    public String getScenarioType() { return scenarioType; }
+    public String getBaselinePeriod() { return baselinePeriod; }
+    public Instant getSnapshotAt() { return snapshotAt; }
+    public Map<String, Object> getInputs() { return inputs; }
+    public String getStatus() { return status; }
+    public String getAiSummary() { return aiSummary; }
+}

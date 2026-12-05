@@ -69,7 +69,11 @@ public final class InventoryDtos {
     public record StockBalanceResponse(
             UUID productId,
             UUID warehouseId,
-            BigDecimal quantity
+            BigDecimal quantity,
+            BigDecimal reservedQuantity,
+            BigDecimal availableQuantity,
+            BigDecimal averageCost,
+            boolean averageCostKnown
     ) {
     }
 }

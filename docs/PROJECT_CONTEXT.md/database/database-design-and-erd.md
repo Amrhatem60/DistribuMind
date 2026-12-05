@@ -4,6 +4,35 @@
 
 **Source:** `project-documentation.pdf`, pages 27–43. This file is an organized extraction, not a replacement for the source PDF.
 
+## Implemented PostgreSQL schema (V1–V12)
+
+The extracted PDF pages below preserve the original logical proposal. The implemented
+schema is defined by the Backend Flyway migrations V1–V12 and the current physical
+ERD source at [`erd/distribumind-implemented-v1-v12.mmd`](./erd/distribumind-implemented-v1-v12.mmd).
+That schema contains 44 application tables. Do not use the historical PNG exports as
+the physical-schema source of truth.
+
+The inventory implementation uses `stock_balances.id` as its primary key and a unique
+`(product_id, warehouse_id)` pair; `quantity` is physical on-hand stock, and
+`available_qty` is derived as `quantity - reserved_qty`. `avg_cost_known` distinguishes
+known costs from legacy stock whose cost was never recorded. V12 preserves quantities
+and stored average costs, initializes reservations to zero, and leaves unknown legacy
+costs unknown.
+
+`stock_movements.created_by` references `users.id` through an initially `NOT VALID`
+foreign key. PostgreSQL enforces it for new writes while preserving possible historical
+orphan IDs. Before validating the historical rows, inspect them with:
+
+```sql
+SELECT sm.id, sm.created_by
+FROM stock_movements sm
+LEFT JOIN users u ON u.id = sm.created_by
+WHERE sm.created_by IS NOT NULL AND u.id IS NULL;
+```
+
+The V12 migration seeds defaults with `ON CONFLICT DO NOTHING`, so existing
+operator-configured values are not overwritten. Check and index definitions remain
+authoritative in the corresponding migration files.
 
 ---
 
@@ -49,8 +78,8 @@
   goods_receipts               Procurement         id PK, receipt_number UK, purchase_order_id FK, warehouse_id FK, received_at, status                      Inbound receipt header.
   goods_receipt_items          Procurement         id PK, goods_receipt_id FK, po_item_id FK, product_id FK, received_qty, accepted_qty                      Inbound receipt lines.
   warehouses                   Inventory           id PK, code UK, name, address, is_active                                                                  Physical stock locations.
-  stock_movements              Inventory           id PK, product_id FK, warehouse_id FK, movement_type, quantity_delta, reference_type, reference_id,       Inventory ledger (source of truth).
-                                                   created_by FK, created_at
+  stock_movements              Inventory           id PK, product_id FK, warehouse_id FK, movement_type, quantity_delta, reference_type, reference_id,
+                                                   reason, unit_cost, created_by FK, created_at
 
 
 
@@ -67,10 +96,10 @@
 
 
   Table                        Domain              Columns (PK · FK · UK marked)                                                                                   Purpose
-  stock_balances               Inventory           product_id PK,FK, warehouse_id PK,FK, on_hand_qty, reserved_qty, updated_at                                     Current balance projection.
-  stock_transfers              Inventory           id PK, transfer_number UK, from_warehouse_id FK, to_warehouse_id FK, status, requested_at                       Inter-warehouse transfer.
+  stock_balances               Inventory           id PK, product_id FK, warehouse_id FK, quantity, reserved_qty, avg_cost, avg_cost_known, version, updated_at     Current balance projection.
+  stock_transfers              Inventory           id PK, source_warehouse_id FK, destination_warehouse_id FK, status, dispatched_at, received_at                  Inter-warehouse transfer.
   stock_transfer_items         Inventory           id PK, transfer_id FK, product_id FK, quantity                                                                  Transfer lines.
-  reorder_rules                Inventory           id PK, product_id FK, warehouse_id FK, reorder_level, target_qty                                                Low-stock thresholds.
+  inventory_reorder_levels     Inventory           id PK, product_id FK, warehouse_id FK, reorder_level, updated_at                                                Low-stock thresholds.
   customers                    Sales & CRM         id PK, code UK, name, contact_name, phone / email, address, credit_limit, sales_rep_id FK, is_active            B2B customer master data.
   price_lists                  Sales & CRM         id PK, name, currency_code, valid_from, valid_to, is_active, customer_id ★ FK                                   Wholesale price schedules
                                                                                                                                                                    (optionally per customer).
@@ -113,7 +142,7 @@
 
 
  10.7 ERD diagrams
- The following pages show the full database overview (all 37 tables) and then one detailed ERD per domain with columns, keys and relationships. Crow's-foot
+ The following pages show the historical logical database overview (37 tables) and then one detailed ERD per domain with columns, keys and relationships. Crow's-foot
  notation: || exactly one parent, o| optional parent (nullable foreign key), >o zero or many children. Dashed grey boxes in the detailed diagrams are tables owned by
  another domain. The ERD is logical rather than a final migration script; the implementation team should validate optional relationships, deletion rules, status enums
  and the inventory costing method before creating migrations.
@@ -122,7 +151,7 @@
   Identity & Audit                       users, roles, user_roles, audit_events, notifications
   Catalog                                categories, units, products
   Procurement                            suppliers, purchase_orders, purchase_order_items, goods_receipts, goods_receipt_items
-  Inventory                              warehouses, stock_movements, stock_balances, stock_transfers, stock_transfer_items, reorder_rules
+  Inventory                              warehouses, stock_movements, stock_balances, stock_transfers, stock_transfer_items, inventory_reorder_levels
   Sales & CRM                            customers, price_lists, price_list_items, sales_orders, sales_order_items
   Finance                                invoices, payments, payment_allocations, credit_notes, credit_overrides
   Delivery                               vehicles, delivery_plans, delivery_stops
@@ -142,7 +171,7 @@
 
 
 
-  37 tables in 9 domains, grouped by colour. Crow’s-foot notation; column details follow on the next pages. ★ = table added to the original list.
+  Historical proposal: 37 tables in 9 domains, grouped by colour. The implemented V1–V12 schema has 44 tables and is represented by the Mermaid ERD linked above.
 
 
 
@@ -215,7 +244,7 @@ Dashed grey boxes = tables from other domains. PK = primary key · FK = foreign 
 
 
    stock_movements is the immutable ledger and the source of truth; stock_balances is a transactionally
-   maintained projection per product + warehouse. Transfers always have two different warehouses; reorder_rules
+   maintained projection per product + warehouse. Transfers always have two different warehouses; inventory_reorder_levels
    drive low-stock alerts.
 
 
@@ -357,12 +386,12 @@ Dashed grey boxes = tables from other domains. PK = primary key · FK = foreign 
   18     users                                       stock_movements                              created_by                              Yes
   19     products                                    stock_balances                               product_id                              Yes
   20     warehouses                                  stock_balances                               warehouse_id                            Yes
-  21     warehouses                                  stock_transfers                              from_warehouse_id                       Yes
-  22     warehouses                                  stock_transfers                              to_warehouse_id                         Yes
+  21     warehouses                                  stock_transfers                              source_warehouse_id                     Yes
+  22     warehouses                                  stock_transfers                              destination_warehouse_id                Yes
   23     stock_transfers                             stock_transfer_items                         transfer_id                             Yes
   24     products                                    stock_transfer_items                         product_id                              Yes
-  25     products                                    reorder_rules                                product_id                              Yes
-  26     warehouses                                  reorder_rules                                warehouse_id                            Yes
+  25     products                                    inventory_reorder_levels                    product_id                              Yes
+  26     warehouses                                  inventory_reorder_levels                    warehouse_id                            Yes
   27     users                                       customers                                    sales_rep_id                            No — nullable FK
   28     customers                                   price_lists                                  customer_id                             No — nullable FK
   29     price_lists                                 price_list_items                             price_list_id                           Yes
@@ -430,12 +459,11 @@ Dashed grey boxes = tables from other domains. PK = primary key · FK = foreign 
  10.5 Constraints & indexes
  • Unique indexes: users.email; products.sku; suppliers.code; customers.code; warehouses.code; document numbers (po_number, receipt_number, order_number,
     invoice_number, payment_number, transfer_number, plan_number, return_number); vehicles.registration_number.
- • Composite primary key: stock_balances(product_id, warehouse_id); user_roles(user_id, role_id).
+ • Primary keys: stock_balances(id), user_roles(user_id, role_id); stock_balances also has a unique (product_id, warehouse_id) constraint.
  • Foreign keys: RESTRICT for posted transactional references; CASCADE only for dependent draft-only records where safe.
  • Indexes: stock_movements(product_id, warehouse_id, created_at); sales_orders(customer_id, order_date); invoices(customer_id, due_date, status);
     purchase_orders(supplier_id, order_date); delivery_stops(plan_id, stop_sequence).
- • CHECK constraints: positive ordered/transferred/returned quantities; non-negative credit limits; valid dates; non-negative payment allocations; from_warehouse_id ≠
-    to_warehouse_id.
+ • CHECK constraints: non-negative available-stock reservation bound; positive ordered/transferred/returned quantities; non-negative credit limits; valid dates; non-negative payment allocations; source_warehouse_id ≠ destination_warehouse_id.
  • Use database transactions when posting receipts, transfers, fulfilments, returns and payment allocations.
 
  10.6 Inventory ledger logic & additions to the original design
@@ -458,8 +486,7 @@ Dashed grey boxes = tables from other domains. PK = primary key · FK = foreign 
  • Order net amount = sum of line net amounts − order-level discount + applicable charges.
  • Invoice outstanding = invoice total − allocated payments − approved credit notes.
  • Gross profit = net sales − cost of goods sold. Delivery and return costs may be separately allocated for contribution margin.
- • Use a documented cost method (recommended for MVP: weighted average cost per product/warehouse, or a clearly stated fixed purchase-cost approximation). Confirm
-    with supervisor.
+ • The implemented inventory costing method is weighted-average cost per product/warehouse, recalculated on goods receipt. Supervisor/business-owner approval remains an open release decision; see the approval register.
 
 
 

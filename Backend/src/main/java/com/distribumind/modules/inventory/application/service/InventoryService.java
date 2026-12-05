@@ -405,13 +405,15 @@
 
 package com.distribumind.modules.inventory.application.service;
 
+import com.distribumind.modules.auth.api.CurrentUserFacade;
 import com.distribumind.shared.exception.*;
-
 import com.distribumind.modules.catalog.infrastructure.persistence.repository.ProductRepository;
+import com.distribumind.modules.inventory.api.InventoryFacade;
 import com.distribumind.modules.inventory.presentation.dto.InventoryDtos.*;
 import com.distribumind.modules.inventory.domain.model.*;
 import com.distribumind.modules.inventory.infrastructure.persistence.repository.*;
 import com.distribumind.modules.warehouses.application.service.WarehouseService;
+import com.distribumind.shared.settings.SystemSettingsService;
 
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
@@ -422,23 +424,29 @@ import java.util.*;
 
 @Service
 @Transactional
-public class InventoryService {
+public class InventoryService implements InventoryFacade {
 
     private final StockMovementRepository movements;
     private final InventoryBalanceRepository balances;
     private final ProductRepository products;
     private final WarehouseService warehouses;
+    private final CurrentUserFacade currentUser;
+    private final SystemSettingsService settings;
 
     public InventoryService(
             StockMovementRepository movements,
             InventoryBalanceRepository balances,
             ProductRepository products,
-            WarehouseService warehouses
+            WarehouseService warehouses,
+            CurrentUserFacade currentUser,
+            SystemSettingsService settings
     ) {
         this.movements = movements;
         this.balances = balances;
         this.products = products;
         this.warehouses = warehouses;
+        this.currentUser = currentUser;
+        this.settings = settings;
     }
 
     public void recordGoodsReceipt(
@@ -455,15 +463,14 @@ public class InventoryService {
                     requireActiveProduct(line.productId());
 
             validateQuantity(line.quantity(), allowsDecimal);
+            validateUnitCost(line.unitCost());
 
-            apply(
+            applyGoodsReceipt(
                     line.productId(),
                     warehouseId,
-                    line.quantity(),
-                    StockMovementType.GOODS_RECEIPT,
-                    "GOODS_RECEIPT",
                     receiptId,
-                    "Posted goods receipt"
+                    line.quantity(),
+                    line.unitCost()
             );
         }
     }
@@ -491,7 +498,7 @@ public class InventoryService {
 
             validateQuantity(line.quantity(), allowsDecimal);
 
-            apply(
+            StockMovement transferOut = apply(
                     line.productId(),
                     sourceWarehouseId,
                     line.quantity().negate(),
@@ -508,8 +515,44 @@ public class InventoryService {
                     StockMovementType.TRANSFER_IN,
                     "STOCK_TRANSFER",
                     transferId,
-                    "Stock transfer in"
+                    "Stock transfer in",
+                    transferOut.getUnitCost()
             );
+        }
+    }
+
+    @Override
+    public boolean reserveStock(
+            UUID productId,
+            UUID warehouseId,
+            BigDecimal quantity
+    ) {
+        validatePositiveQuantity(quantity);
+        if (!settings.reservationEnabled()) {
+            return false;
+        }
+
+        warehouses.requireActive(warehouseId);
+        boolean allowsDecimal = requireActiveProduct(productId);
+        validateQuantity(quantity, allowsDecimal);
+
+        if (balances.reserveAvailableStock(productId, warehouseId, quantity) == 0) {
+            throw new ConflictException("Insufficient available stock to reserve");
+        }
+        return true;
+    }
+
+    @Override
+    public void releaseReservation(
+            UUID productId,
+            UUID warehouseId,
+            BigDecimal quantity
+    ) {
+        if (quantity == null || quantity.signum() <= 0 || quantity.scale() > 3) {
+            throw new ConflictException("Reservation release quantity must be positive with at most 3 decimals");
+        }
+        if (balances.releaseReservedStock(productId, warehouseId, quantity) == 0) {
+            throw new ConflictException("Cannot release more stock than is reserved");
         }
     }
 
@@ -581,7 +624,11 @@ public class InventoryService {
                 .map(row -> new StockBalanceResponse(
                         row.getProductId(),
                         row.getWarehouseId(),
-                        row.getQuantity()
+                        row.getQuantity(),
+                        row.getReservedQuantity(),
+                        row.getAvailableQuantity(),
+                        row.getAverageCost(),
+                        row.getAverageCostKnown()
                 ))
                 .toList();
     }
@@ -595,6 +642,22 @@ public class InventoryService {
             UUID referenceId,
             String reason
     ) {
+        return apply(
+                productId, warehouseId, delta, type, referenceType, referenceId,
+                reason, null
+        );
+    }
+
+    private StockMovement apply(
+            UUID productId,
+            UUID warehouseId,
+            BigDecimal delta,
+            StockMovementType type,
+            String referenceType,
+            UUID referenceId,
+            String reason,
+            BigDecimal explicitUnitCost
+    ) {
 
         if (delta == null || delta.signum() == 0) {
             throw new ConflictException(
@@ -603,18 +666,26 @@ public class InventoryService {
         }
 
         int changed;
+        BigDecimal unitCost = explicitUnitCost;
 
         if (delta.signum() > 0) {
-
-            changed = balances.applyPositiveDelta(
-                    UUID.randomUUID(),
-                    productId,
-                    warehouseId,
-                    delta
-            );
-
+            if (type == StockMovementType.TRANSFER_IN) {
+                changed = balances.applyTransferIn(
+                        UUID.randomUUID(), productId, warehouseId, delta,
+                        explicitUnitCost
+                );
+            } else {
+                changed = balances.applyPositiveDelta(
+                        UUID.randomUUID(), productId, warehouseId, delta
+                );
+            }
         } else {
-
+            balances.lockBalance(productId, warehouseId);
+            var cost = balances.findCost(productId, warehouseId);
+            if (explicitUnitCost == null && cost.isPresent()
+                    && cost.get().getAverageCostKnown()) {
+                unitCost = cost.get().getAverageCost();
+            }
             changed = balances.applyNegativeDelta(
                     productId,
                     warehouseId,
@@ -624,7 +695,7 @@ public class InventoryService {
 
         if (changed == 0) {
             throw new ConflictException(
-                    "Insufficient stock: the adjustment would make the warehouse balance negative"
+                    "Insufficient available stock for this movement"
             );
         }
 
@@ -635,10 +706,38 @@ public class InventoryService {
                 delta,
                 referenceType,
                 referenceId,
-                reason
+                reason,
+                unitCost,
+                currentUser.currentUserId().orElse(null)
         );
 
         return movements.save(movement);
+    }
+
+    private StockMovement applyGoodsReceipt(
+            UUID productId,
+            UUID warehouseId,
+            UUID receiptId,
+            BigDecimal quantity,
+            BigDecimal unitCost
+    ) {
+        int changed = balances.applyGoodsReceipt(
+                UUID.randomUUID(), productId, warehouseId, quantity, unitCost
+        );
+        if (changed == 0) {
+            throw new ConflictException("Unable to update stock for goods receipt");
+        }
+        return movements.save(new StockMovement(
+                productId,
+                warehouseId,
+                StockMovementType.GOODS_RECEIPT,
+                quantity,
+                "GOODS_RECEIPT",
+                receiptId,
+                "Posted goods receipt",
+                unitCost,
+                currentUser.currentUserId().orElse(null)
+        ));
     }
 
     private boolean requireActiveProduct(UUID productId) {
@@ -661,7 +760,18 @@ public class InventoryService {
             BigDecimal quantity,
             boolean allowsDecimal
     ) {
+        validatePositiveQuantity(quantity);
 
+        if (!allowsDecimal
+                && quantity.stripTrailingZeros().scale() > 0) {
+
+            throw new ConflictException(
+                    "This product unit does not allow decimal quantities"
+            );
+        }
+    }
+
+    private void validatePositiveQuantity(BigDecimal quantity) {
         if (quantity == null || quantity.signum() <= 0) {
             throw new ConflictException(
                     "Quantity must be greater than zero"
@@ -673,12 +783,14 @@ public class InventoryService {
                     "Quantity cannot have more than 3 decimal places"
             );
         }
+    }
 
-        if (!allowsDecimal
-                && quantity.stripTrailingZeros().scale() > 0) {
-
+    private void validateUnitCost(BigDecimal unitCost) {
+        if (unitCost == null || unitCost.signum() < 0
+                || unitCost.scale() > 4
+                || unitCost.precision() - unitCost.scale() > 10) {
             throw new ConflictException(
-                    "This product unit does not allow decimal quantities"
+                    "Unit cost must be non-negative and fit numeric(14,4)"
             );
         }
     }
@@ -700,7 +812,8 @@ public class InventoryService {
 
     public record ReceiptStockLine(
             UUID productId,
-            BigDecimal quantity
+            BigDecimal quantity,
+            BigDecimal unitCost
     ) {
     }
 

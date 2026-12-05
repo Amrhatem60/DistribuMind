@@ -14,6 +14,6 @@ public interface GoodsReceiptRepository extends JpaRepository<GoodsReceipt,UUID>
  @Query("select gr from GoodsReceipt gr where gr.id=:id") Optional<GoodsReceipt> findByIdForUpdate(@Param("id") UUID id);
  @EntityGraph(attributePaths={"purchaseOrder","purchaseOrder.supplier","items","items.purchaseOrderItem","items.purchaseOrderItem.product"})
  @Query("select distinct gr from GoodsReceipt gr where gr.id=:id") Optional<GoodsReceipt> findDetailedById(@Param("id") UUID id);
- @Query("select coalesce(sum(i.receivedQuantity),0) from GoodsReceiptItem i where i.purchaseOrderItem.id=:itemId and i.goodsReceipt.status <> com.distribumind.modules.procurement.domain.model.receiving.GoodsReceiptStatus.CANCELLED")
+ @Query("select coalesce(sum(i.receivedQuantity),0) from GoodsReceiptItem i where i.purchaseOrderItem.id=:itemId and i.goodsReceipt.status = com.distribumind.modules.procurement.domain.model.receiving.GoodsReceiptStatus.POSTED")
  java.math.BigDecimal sumReceivedForOrderItem(@Param("itemId") UUID itemId);
 }

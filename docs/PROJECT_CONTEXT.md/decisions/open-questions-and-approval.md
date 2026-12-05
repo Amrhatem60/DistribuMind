@@ -20,7 +20,7 @@
   Backend framework               Spring Boot: Spring Web, Spring Data JPA, Spring Security.                                                           Selected by team
   ORM                             Spring Data JPA / Hibernate (+ Flyway for migrations).                                                               Selected with backend stack
   Authentication                  Short-lived JWT + refresh token (Spring Security) or secure session.                                                 TBD
-  Costing method                  Weighted average cost per product/warehouse, if feasible.                                                            Supervisor confirmation
+  Costing method                  Weighted average cost per product/warehouse is implemented for goods receipts (D2/V12).                              Supervisor confirmation remains required before release
   Credit policy                   Warn at limit; manager override with audit; optionally hard-block above limit.                                       Business rule confirmation
   Route planning                  Manual stop sequence with vehicle capacity checks.                                                                   MVP default
   Demand planning                 Historical average over selected period with transparent method label.                                               MVP default
