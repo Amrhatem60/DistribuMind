@@ -1,0 +1,6 @@
+package com.distribumind.modules.procurement.presentation.dto.receiving;
+import jakarta.validation.Valid;import jakarta.validation.constraints.*;import java.math.BigDecimal;import java.time.LocalDate;import java.util.List;import java.util.UUID;
+public final class GoodsReceiptRequests { private GoodsReceiptRequests(){}
+ public record GoodsReceiptRequest(@NotNull UUID purchaseOrderId,@NotNull LocalDate receivedDate,@NotNull UUID warehouseId,@Size(max=1000) String notes,@NotEmpty List<@Valid ReceiptLineRequest> items){}
+ public record ReceiptLineRequest(@NotNull UUID purchaseOrderItemId,@NotNull @DecimalMin(value="0.001") @Digits(integer=13,fraction=3) BigDecimal receivedQuantity){}
+}
