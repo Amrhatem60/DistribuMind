@@ -24,6 +24,7 @@ target/
 # Frontend / Node (if applicable)
 node_modules/
 dist/
+Frontend/dist-*/
 build/
 .next/
 
@@ -32,3 +33,30 @@ build/
 *.iml
 .DS_Store
 Thumbs.db
+
+
+
+
+
+
+# Database backups
+*.dump
+*.backup
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Dependencies and virtual environments
+node_modules/
+.venv/
+__pycache__/
+
+# Build outputs
+target/
+dist/
+dist-phase*/
+
+# Local IDE settings
+.vscode/

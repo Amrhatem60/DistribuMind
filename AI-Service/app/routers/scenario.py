@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status
+﻿from fastapi import APIRouter, HTTPException, status
 from app.schemas.requests import ScenarioExplanationRequest
 from app.schemas.responses import ScenarioExplanationResponse
 from app.services.claude_client import (
@@ -28,7 +28,7 @@ async def explain_scenario(
 ) -> ScenarioExplanationResponse:
 
     system_prompt, user_prompt = build_scenario_prompt(
-        request.business_data,
+        request.business_data.model_dump(mode="json", by_alias=True),
         request.response_language,
     )
 
@@ -53,3 +53,4 @@ async def explain_scenario(
     return ScenarioExplanationResponse(
         explanation=explanation,
     )
+

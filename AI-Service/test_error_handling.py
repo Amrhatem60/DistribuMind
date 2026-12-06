@@ -23,12 +23,19 @@ error_cases = [
     (ClaudeResponseError, 502),
 ]
 
-payload = {
-    "business_data": {
-        "revenue": 100000,
-        "cost": 70000,
-        "profit": 30000
-    }
+payloads = {
+    "/ai/explain-scenario": {"business_data": {
+        "scenarioName": "Price adjustment", "scenarioType": "PRICE_CHANGE",
+        "snapshotAt": "2026-12-01T00:00:00Z", "metrics": [{"name": "Net sales",
+            "baselineValue": 100, "proposedValue": 110, "absoluteDelta": 10,
+            "percentageDelta": 10, "unit": "EGP"}]}},
+    "/ai/summarize-kpis": {"business_data": {
+        "metrics": [{"name": "Net sales", "value": 100000, "unit": "EGP"}]}},
+    "/ai/demand-insights": {"business_data": {
+        "from": "2026-11-01", "to": "2026-11-30", "coverageDays": 30,
+        "rows": [{"productName": "Product A", "warehouseName": "Main", "totalDemand": 30,
+            "averageDailyDemand": 1, "onHand": 10, "suggestedReplenishment": 20,
+            "demandSource": "ISSUE_OUT movements (proxy)"}]}}
 }
 
 
@@ -46,7 +53,7 @@ for endpoint in endpoints:
 
             response = client.post(
                 endpoint,
-                json=payload
+                json=payloads[endpoint]
             )
 
             actual_status = response.status_code

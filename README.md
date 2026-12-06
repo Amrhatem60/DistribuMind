@@ -2,7 +2,7 @@
 
 **AI-Powered ERP for Small & Medium Wholesale & Distribution Businesses**
 
-This repository contains the project source code and the team's shared documentation. The original consolidated project document is preserved at [`docs/project-documentation.pdf`](docs/project-documentation.pdf). The Markdown files under `docs/` organize its contents by topic for faster team and Claude Code access.
+This repository contains the project source code and the team's shared documentation. The original consolidated project document is preserved at [original project PDF](<docs/DistribuMind - Final Project Documentation (2).pdf.pdf>). The Markdown files under `docs/` organize its contents by topic for team reference.
 
 ## Technology stack
 
@@ -26,18 +26,17 @@ Supporting tools are proposals in the source document unless the team explicitly
 
 ## Documentation index
 
-- [`docs/analysis/`](docs/analysis/) — overview, discovery, brief, PRD, glossary
-- [`docs/architecture/`](docs/architecture/) — system architecture and selected diagrams
-- [`docs/backend/`](docs/backend/) — Spring Boot backend structure
-- [`docs/frontend/`](docs/frontend/) — React frontend structure
-- [`docs/api/`](docs/api/) — REST API catalogue
-- [`docs/database/`](docs/database/) — database design and ERD exports
-- [`docs/decision-intelligence/`](docs/decision-intelligence/) — What-If and AI design
-- [`docs/testing/`](docs/testing/) — testing strategy and demo story
-- [`docs/roadmap/`](docs/roadmap/) — development plan
-- [`docs/team/`](docs/team/) — team roles and responsibilities
-- [`docs/decisions/`](docs/decisions/) — open questions and approval register
-- [`docs/prompts/`](docs/prompts/) — ready-to-use prompts for team members
+- [analysis](docs/PROJECT_CONTEXT.md/analysis/) — overview, discovery, brief, PRD, glossary
+- [architecture](docs/PROJECT_CONTEXT.md/architecture/) — system architecture and selected diagrams
+- [backend](docs/PROJECT_CONTEXT.md/backend/) — Spring Boot backend structure
+- [frontend](docs/PROJECT_CONTEXT.md/frontend/) — React frontend structure
+- [api](docs/PROJECT_CONTEXT.md/api/) — REST API catalogue
+- [database](docs/PROJECT_CONTEXT.md/database/) — database design and ERD exports
+- [decision-intelligence](docs/PROJECT_CONTEXT.md/decision-intelligence/) — What-If and AI design
+- [testing](docs/PROJECT_CONTEXT.md/testing/) — testing strategy and demo story
+- [roadmap](docs/PROJECT_CONTEXT.md/roadmap/) — development plan
+- [team](docs/PROJECT_CONTEXT.md/team/) — team roles and responsibilities
+- [decisions](docs/PROJECT_CONTEXT.md/decisions/) — open questions and approval register
 
 ## Team
 
@@ -50,12 +49,12 @@ Supporting tools are proposals in the source document unless the team explicitly
 | Nour Mahmoud | Backend / Database |
 | Amr Hatem | AI service |
 
-Detailed proposed module split is in [`docs/team/team-roles-and-responsibilities.md`](docs/team/team-roles-and-responsibilities.md). Confirm ownership with the team before treating the detailed split as final.
+Detailed proposed module split is in [team roles](docs/PROJECT_CONTEXT.md/team/team-roles-and-responsibilities.md). Confirm ownership with the team before treating the detailed split as final.
 
 ## Before implementation
 
-1. Read `CLAUDE.md` and the source PDF.
-2. Review [`docs/decisions/open-questions-and-approval.md`](docs/decisions/open-questions-and-approval.md).
+1. Read `docs/CLAUDE.md` and the source PDF.
+2. Review [approval register](docs/PROJECT_CONTEXT.md/decisions/open-questions-and-approval.md).
 3. Confirm TBD decisions with the team/supervisor and record approvals.
 4. Agree API contracts and module ownership before parallel implementation.
 5. Keep this documentation synchronized with approved changes.
@@ -67,3 +66,9 @@ Detailed proposed module split is in [`docs/team/team-roles-and-responsibilities
 - **TBD** — unresolved and requiring a decision.
 
 The consolidated source document is a draft for academic review, not a blanket approval of every design detail.
+
+## Current implementation status
+
+For local startup, follow the [backend](Backend/README.md), [frontend](Frontend/README.md), and [AI service](AI-Service/README.md) instructions. Start PostgreSQL before Spring and point the frontend at the Spring origin. Start the AI service in mock mode to exercise KPI and demand explanations without provider credentials.
+
+This repository contains an in-progress implementation, not a complete ERP. Some frontend modules call Spring APIs; several workflows shown in the original module map still lack backend operations. The root `DISTRIBUMIND_IMPLEMENTATION_PROGRESS.md` tracks module status and evidence, and `DISTRIBUMIND_REQUIRED_DECISIONS.md` records unresolved rules. Database migrations and table existence do not mean their workflows are implemented.

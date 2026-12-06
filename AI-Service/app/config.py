@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     environment: str = "development"
     debug: bool = False
 
+    ai_service_token: SecretStr | None = None
+
     # Anthropic Configuration
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str = ""
@@ -49,3 +51,4 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+

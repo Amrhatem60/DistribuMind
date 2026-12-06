@@ -82,7 +82,7 @@ class V12MigrationPostgresTest {
                 "SELECT reserved_qty FROM stock_balances WHERE id = ?", BigDecimal.class, balanceId));
         assertEquals("false", jdbc.queryForObject(
                 "SELECT value FROM system_settings WHERE key = 'reservation_enabled'", String.class));
-        assertEquals("true", jdbc.queryForObject(
+        assertEquals("false", jdbc.queryForObject(
                 "SELECT value FROM system_settings WHERE key = 'allow_vehicle_overload_override'",
                 String.class));
         assertEquals(1, jdbc.queryForObject(

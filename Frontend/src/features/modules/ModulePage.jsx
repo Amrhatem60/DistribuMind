@@ -1,0 +1,209 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plus, Search, X, Check, RefreshCw, Pencil, UserCheck, UserX } from 'lucide-react'
+import { Link, useOutletContext } from 'react-router-dom'
+import { apiRequest } from '../../services/api'
+import { ProcurementDialog, procurementActions } from './ProcurementDialog'
+
+const descriptions={
+ products:'Manage the product catalogue, units, categories and selling information.',units:'Define the base units used to count or measure stock.',categories:'Organize products into clear categories.',suppliers:'Keep supplier information and purchasing relationships organized.',customers:'Manage business customers and credit information.',warehouses:'Track warehouse locations and operational details.',
+ 'purchase-orders':'Create and monitor purchase orders sent to suppliers.','goods-receipts':'Record goods received against purchase orders.',inventory:'Review stock balances recorded by the inventory ledger.','price-lists':'Maintain wholesale pricing for your customers.','sales-orders':'Create customer orders and monitor their progress.',fulfilment:'Review order picking, packing and fulfilment status.',invoices:'Track issued invoices, due dates and balances.',payments:'Record incoming payments and allocate them to invoices.',deliveries:'Coordinate delivery plans, stops and delivery status.',vehicles:'Manage vehicles assigned to distribution operations.',returns:'Review return requests, inspections and dispositions.','demand-planning':'Review historical demand signals and suggested replenishment.',profitability:'Understand revenue, cost and gross margin performance.','what-if':'Compare business scenarios using documented assumptions.',users:'Manage application users and their account status.',roles:'Review role definitions and access levels.','audit-log':'Review important actions recorded across the system.'
+}
+
+const makeField=(name,label,type='text',required=false,options=null,multiple=false)=>({name,label,type,required,options,multiple})
+const resources={
+ products:{path:'/products',paged:true,searchable:true,columns:[['name','Product'],['sku','SKU'],['categoryName','Category'],['unitName','Unit'],['status','Status']],create:{fields:[makeField('name','Product name','text',true),makeField('sku','SKU','text',true),makeField('description','Description'),makeField('categoryId','Category','select',true,'categories'),makeField('unitId','Unit','select',true,'units'),makeField('weight','Weight','number'),makeField('volume','Volume','number')]}},
+ units:{path:'/units',columns:[['code','Code'],['name','Unit'],['allowsDecimal','Decimal quantities']],create:{fields:[makeField('code','Code','text',true),makeField('name','Name','text',true),makeField('allowsDecimal','Allow fractional quantities','checkbox')]}},
+ categories:{path:'/categories',columns:[['name','Category'],['description','Description'],['active','Status']],create:{fields:[makeField('name','Category name','text',true),makeField('description','Description'),makeField('parentId','Parent category','select',false,'categories')]}},
+ suppliers:{path:'/suppliers',paged:true,searchable:true,columns:[['name','Supplier'],['contactPerson','Contact'],['email','Email'],['phone','Phone'],['active','Status']],create:{fields:[makeField('name','Supplier name','text',true),makeField('contactPerson','Contact person'),makeField('email','Email','email'),makeField('phone','Phone'),makeField('address','Address'),makeField('taxNumber','Tax number')]}},
+ customers:{path:'/customers',paged:true,searchable:true,columns:[['code','Code'],['name','Customer'],['contactName','Contact'],['email','Email'],['creditLimit','Credit limit'],['active','Status']],create:{fields:[makeField('code','Customer code','text',true),makeField('name','Customer name','text',true),makeField('contactName','Contact'),makeField('phone','Phone'),makeField('email','Email','email'),makeField('address','Address'),makeField('creditLimit','Credit limit','number',true),makeField('paymentTermsDays','Payment terms (days)','number',true)]}},
+ warehouses:{path:'/warehouses',columns:[['code','Code'],['name','Warehouse'],['address','Address'],['city','City'],['active','Status']],create:{fields:[makeField('code','Warehouse code','text',true),makeField('name','Warehouse name','text',true),makeField('address','Address','text',true),makeField('city','City'),makeField('description','Description')]}},
+ 'purchase-orders':{path:'/purchase-orders',paged:true,columns:[['poNumber','PO number'],['supplierName','Supplier'],['orderDate','Order date'],['subtotal','Subtotal'],['status','Status']]},
+ 'goods-receipts':{path:'/goods-receipts',paged:true,columns:[['receiptNumber','Receipt number'],['poNumber','Purchase order'],['receivedDate','Received date'],['status','Status']]},
+ vehicles:{path:'/vehicles',columns:[['registrationNumber','Registration'],['capacity','Capacity'],['capacityUnit','Capacity unit'],['active','Status']],create:{fields:[makeField('registrationNumber','Registration number','text',true),makeField('capacity','Capacity','number',true),makeField('capacityUnit','Capacity unit','text',true)]}},
+ users:{path:'/users',paged:true,columns:[['fullName','Name'],['email','Email'],['roles','Roles'],['active','Status']],create:{fields:[makeField('fullName','Full name','text',true),makeField('email','Email','email',true),makeField('password','Temporary password','password',true),makeField('roles','Roles','select',true,'roles',true)]},edit:{fields:[makeField('fullName','Full name','text',true),makeField('email','Email','email',true),makeField('roles','Roles','select',true,'roles',true)]}},
+ roles:{path:'/roles',columns:[['name','Role']]},
+ 'audit-log':{path:'/audit-events',paged:true,columns:[['createdAt','Date'],['action','Action'],['entityType','Module'],['entityId','Record'],['summary','Summary']]},
+ 'demand-planning':{path:'/inventory/demand-plan',demand:true,columns:[['productName','Product'],['warehouseName','Warehouse'],['totalDemand','Issue-out units'],['actualInvoicedUnits','Invoiced units'],['averageDailyDemand','Average daily issues'],['onHand','On hand'],['suggestedReplenishment','Suggested replenishment']]}
+}
+
+const masterActions={
+ products:{roles:['ADMIN','MANAGER'],status:'product'},
+ units:{roles:['ADMIN','MANAGER'],createOnly:true},
+ categories:{roles:['ADMIN','MANAGER'],status:'category'},
+ suppliers:{roles:['PURCHASING'],method:'PUT'},
+ customers:{roles:['MANAGER','SALES_REP'],statusRoles:['MANAGER'],status:'query',method:'PUT',fixedCode:true},
+ warehouses:{roles:['ADMIN'],status:'query',method:'PUT',fixedCode:true},
+ vehicles:{roles:['DELIVERY'],status:'vehicle'},
+ users:{roles:['ADMIN']},
+}
+
+function statusClass(value){if(value===true)return 'success';if(value===false)return 'neutral';const text=String(value).toLowerCase();return /overdue|blocked|cancelled|inactive/.test(text)?'danger':/pending|processing|draft|review|awaiting|submitted|run|partially/.test(text)?'warning':/active|paid|received|delivered|completed|approved|confirmed|posted/.test(text)?'success':'neutral'}
+function formatValue(value){if(value==null)return '—';if(Array.isArray(value))return value.join(', ');if(typeof value==='boolean')return value?'Active':'Inactive';return String(value)}
+
+export function ModulePage({moduleKey,title}){
+ const resource=resources[moduleKey]
+ const roles=useOutletContext()?.roles||[]
+ const procurement=moduleKey==='purchase-orders'||moduleKey==='goods-receipts'
+ const canCreateProcurement=procurement&&roles.includes(moduleKey==='purchase-orders'?'PURCHASING':'WAREHOUSE')
+ const createProcurementLabel=moduleKey==='purchase-orders'?'New purchase order':'New goods receipt'
+ const [procurementDialog,setProcurementDialog]=useState(null),[success,setSuccess]=useState('')
+ const master=masterActions[moduleKey]
+ const canCreate=master?.roles.some(role=>roles.includes(role))
+ const canEdit=canCreate&&!master.createOnly
+ const canSetStatus=!master?.createOnly&&(master?.statusRoles||master?.roles)?.some(role=>roles.includes(role))
+ const canViewCredit=moduleKey==='customers'&&roles.some(role=>['MANAGER','FINANCE','SALES_REP'].includes(role))
+ const hasActions=procurement||canEdit||canSetStatus||canViewCredit
+ const [creditCustomer,setCreditCustomer]=useState(null)
+ const [rows,setRows]=useState([]),[total,setTotal]=useState(0),[page,setPage]=useState(0),[pages,setPages]=useState(0)
+ const [search,setSearch]=useState(''),[loading,setLoading]=useState(Boolean(resource)),[error,setError]=useState(''),[modal,setModal]=useState(false),[saving,setSaving]=useState(false),[editing,setEditing]=useState(null)
+ const [options,setOptions]=useState({})
+ const [insight,setInsight]=useState(''),[insightLoading,setInsightLoading]=useState(false)
+ const [demandRange,setDemandRange]=useState(()=>{const localDate=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;const to=new Date(),from=new Date();from.setDate(to.getDate()-29);return {from:localDate(from),to:localDate(to),coverageDays:30}})
+
+ async function load(){
+  if(!resource)return
+  setLoading(true);setError('')
+  try{
+   const params=new URLSearchParams()
+   if(resource.paged){params.set('page',String(page));params.set('size','20')}
+   if(resource.searchable&&search.trim())params.set('q',search.trim())
+   if(resource.demand){params.set('from',demandRange.from);params.set('to',demandRange.to);params.set('coverageDays',String(demandRange.coverageDays))}
+   const result=await apiRequest(`${resource.path}${params.size?`?${params}`:''}`)
+   const values=resource.paged?(result?.content||[]):(Array.isArray(result)?result.map(value=>typeof value==='string'?{name:value}:value):[])
+   setRows(values);setTotal(resource.paged?(result?.totalElements??values.length):values.length);setPages(result?.totalPages??1)
+  }catch(cause){setError(cause instanceof Error?cause.message:'Unable to load records.')}
+  finally{setLoading(false)}
+ }
+ useEffect(()=>{load()},[moduleKey,page,search,demandRange.from,demandRange.to,demandRange.coverageDays])
+ useEffect(()=>{if(!modal)return;const onKeyDown=event=>{if(event.key==='Escape'){setModal(false);setError('')}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown)},[modal])
+ const fields=(editing?resource?.edit?.fields||resource?.create?.fields:resource?.create?.fields)||[]
+ const formReady=fields.every(field=>!field.options||field.options in options)
+ useEffect(()=>{
+  if(!modal)return
+  const needed=[...new Set(fields.map(field=>field.options).filter(Boolean))]
+  if(!needed.length)return
+  let active=true
+  Promise.all(needed.map(async key=>[key,await apiRequest(`/${key}`)]))
+   .then(entries=>{if(active)setOptions(Object.fromEntries(entries))})
+   .catch(cause=>{if(active)setError(cause.message)})
+  return()=>{active=false}
+ },[modal,moduleKey,editing])
+
+ const filtered=useMemo(()=>resource?.searchable?rows:rows.filter(row=>resource?.columns.some(([key])=>formatValue(row[key]).toLowerCase().includes(search.trim().toLowerCase()))),[rows,search,resource])
+ async function createRecord(event){
+  event.preventDefault();setSaving(true);setError('')
+  const form=new FormData(event.currentTarget),body={}
+  for(const field of fields){
+   if(editing&&master.fixedCode&&field.name==='code')continue
+   if(field.type==='checkbox'){body[field.name]=form.has(field.name);continue}
+   const value=String(form.get(field.name)??'')
+   const raw=field.type==='password'?value:value.trim()
+   if(field.multiple){body[field.name]=form.getAll(field.name);continue}
+   body[field.name]=raw?(field.type==='number'?Number(raw):raw):null
+  }
+  if(editing&&moduleKey==='customers'){
+   body.code=editing.code
+   body.salesRepId=editing.salesRepId
+  }
+  try{await apiRequest(editing?`${resource.path}/${editing.id}`:resource.path,{method:editing?master.method||'PATCH':'POST',body:JSON.stringify(body)});setModal(false);setEditing(null);await load();setSuccess('Record saved.')}
+  catch(cause){setError(cause instanceof Error?cause.message:'Unable to save this record.')}
+  finally{setSaving(false)}
+ }
+
+ const isActive=row=>master?.status==='product'?row.status==='ACTIVE':row.active
+ async function toggleStatus(row){
+  setSaving(true);setError('');setSuccess('')
+  const active=!isActive(row)
+  const recordPath=`${resource.path}/${row.id}`
+  let path=`${recordPath}/status`
+  let body={active}
+  if(master.status==='product')body={status:active?'ACTIVE':'INACTIVE'}
+  if(master.status==='category'||master.status==='query'){path+=`?active=${active}`;body=undefined}
+  if(master.status==='vehicle'){path=recordPath;body={registrationNumber:row.registrationNumber,capacity:row.capacity,capacityUnit:row.capacityUnit,active}}
+  try{await apiRequest(path,{method:'PATCH',body:body&&JSON.stringify(body)});await load();setSuccess(active?'Record activated.':'Record deactivated.')}
+  catch(cause){setError(cause instanceof Error?cause.message:'Unable to update record status.')}
+  finally{setSaving(false)}
+ }
+
+ async function explainDemand(){
+  setInsightLoading(true);setInsight('')
+  const params=new URLSearchParams({from:demandRange.from,to:demandRange.to,coverageDays:String(demandRange.coverageDays)})
+  try{const result=await apiRequest(`/inventory/demand-plan/insights?${params}`);setInsight(result.explanation||'No explanation was returned.')}
+  catch(cause){setError(cause instanceof Error?cause.message:'Demand insights are temporarily unavailable.')}
+  finally{setInsightLoading(false)}
+ }
+
+ function openProcurement(action,record=null){
+  setSuccess('')
+  setProcurementDialog({action,record})
+ }
+
+ return <div className="page-enter"><div className="page-heading"><div><div className="eyebrow">WORKSPACE / {title.toUpperCase()}</div><h1>{title}</h1><p>{descriptions[moduleKey]}</p></div><div className="heading-actions">{moduleKey==='products'&&<Link className="secondary-button" to="/products/units">Units</Link>}{moduleKey==='units'&&<Link className="secondary-button" to="/products">Products</Link>}{resource?.create&&canCreate&&<button className="primary-button" onClick={()=>{setEditing(null);setOptions({});setError('');setSuccess('');setModal(true)}}><Plus size={17}/> Add record</button>}{canCreateProcurement&&<button className="primary-button" onClick={()=>openProcurement({key:'create',label:createProcurementLabel})}><Plus size={17}/> {createProcurementLabel}</button>}</div></div>
+ {!resource?<section className="panel module-unavailable"><h2>Backend feature not available</h2><p>This screen does not have a connected backend endpoint yet. Demo rows and local-only edits have been removed so this page cannot be mistaken for live business data.</p></section>:<>
+ <div className="module-summary"><div><span className="summary-dot blue-dot"/><div><small>Server records</small><b>{total.toLocaleString()}</b></div></div><div><span className="summary-dot green-dot"/><div><small>Current page</small><b>{page+1}{pages?` / ${pages}`:''}</b></div></div><div><span className="summary-dot purple-dot"/><div><small>Source</small><b>Live API</b></div></div></div>
+ {resource.demand&&<div className="panel demand-filters"><label>From<input type="date" value={demandRange.from} onChange={event=>setDemandRange(old=>({...old,from:event.target.value}))}/></label><label>To<input type="date" value={demandRange.to} onChange={event=>setDemandRange(old=>({...old,to:event.target.value}))}/></label><label>Coverage days<input type="number" min="1" max="365" value={demandRange.coverageDays} onChange={event=>setDemandRange(old=>({...old,coverageDays:event.target.value}))}/></label><button className="secondary-button" onClick={explainDemand} disabled={insightLoading||loading}>{insightLoading?'Preparing explanation…':'Explain demand plan'}</button><p>Demand uses ISSUE_OUT stock movements as a proxy for fulfilled demand. It is not confirmed sales history.</p>{insight&&<div className="ai-explanation" aria-live="polite"><b>AI-generated explanation</b><p>{insight}</p></div>}</div>}
+ <section className="panel module-panel"><div className="table-toolbar"><div className="search-box"><Search size={17}/><input aria-label={`Search ${title}`} placeholder={`Search ${title.toLowerCase()}...`} value={search} onChange={event=>{setPage(0);setSearch(event.target.value)}}/></div><div className="toolbar-actions"><button className="secondary-button small-button" onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button></div></div>
+ {error&&<div className="module-error" role="alert">{error}</div>}
+ {success&&<div className="procurement-success" role="status">{success}</div>}
+ <div className="table-scroll"><table className="data-table"><thead><tr>{resource.columns.map(([key,label])=><th key={key} scope="col">{label.toUpperCase()}</th>)}{hasActions&&<th scope="col">ACTIONS</th>}</tr></thead><tbody>{loading?<tr><td colSpan={resource.columns.length+(hasActions?1:0)} className="empty-cell">Loading records…</td></tr>:filtered.length?filtered.map((row,index)=><tr key={row.id||`${page}-${index}`}>{resource.columns.map(([key])=>{const value=row[key];return <td key={key}>{key==='status'||key==='active'?<span className={`badge ${statusClass(value)}`}>{formatValue(value)}</span>:key==='allowsDecimal'?(value?'Yes':'No'):formatValue(value)}</td>})}{procurement&&<td><div className="toolbar-actions">{procurementActions(moduleKey,row,roles).map(action=><button type="button" className="secondary-button small-button" key={action.key} onClick={()=>openProcurement(action,row)}>{action.label}</button>)}</div></td>}{!procurement&&hasActions&&<td><div className="toolbar-actions">{canViewCredit&&<button className="secondary-button small-button" onClick={()=>setCreditCustomer(row)}>Credit status</button>}{canEdit&&<button className="icon-button" aria-label={`Edit ${row.name||row.fullName||row.registrationNumber}`} title="Edit record" disabled={saving} onClick={()=>{setEditing(row);setOptions({});setError('');setSuccess('');setModal(true)}}><Pencil size={15}/></button>}{canSetStatus&&<button className="icon-button" aria-label={`${isActive(row)?'Deactivate':'Activate'} ${row.name||row.fullName||row.registrationNumber}`} title={isActive(row)?'Deactivate record':'Activate record'} disabled={saving} onClick={()=>toggleStatus(row)}>{isActive(row)?<UserX size={15}/>:<UserCheck size={15}/>}</button>}</div></td>}</tr>):<tr><td colSpan={resource.columns.length+(hasActions?1:0)} className="empty-cell">{error?'Records could not be loaded. Check the server and try again.':'No records found.'}</td></tr>}</tbody></table></div>
+ <div className="table-footer"><span>Showing <b>{filtered.length}</b> loaded records · <b>{total}</b> total</span><div><button onClick={()=>setPage(value=>Math.max(0,value-1))} disabled={!resource.paged||page<=0||loading}>Previous</button><button className="current-page" aria-current="page">{page+1}</button><button onClick={()=>setPage(value=>Math.min(pages-1,value+1))} disabled={!resource.paged||page+1>=pages||loading}>Next</button></div></div></section>
+ </>}
+ {procurementDialog&&<ProcurementDialog moduleKey={moduleKey} {...procurementDialog}
+  onClose={()=>setProcurementDialog(null)}
+  onSaved={message=>{setProcurementDialog(null);setSuccess(message);load()}}/>}
+ {creditCustomer&&<CreditDialog customer={creditCustomer} onClose={()=>setCreditCustomer(null)}
+  canEditLimit={roles.includes('MANAGER')||roles.includes('FINANCE')} onSaved={load}/>}
+ {modal&&resource?.create&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget){setModal(false);setEditing(null)}}}><form className="modal" role="dialog" aria-modal="true" aria-labelledby="module-dialog-title" onSubmit={createRecord}><div className="modal-head"><div><h2 id="module-dialog-title">{editing?`Edit ${title.replace(/s$/,'')}`:`Add ${title.replace(/s$/,'')}`}</h2><p>{editing?'Update the selected record.':'Enter the details required by the server.'}</p></div><button type="button" className="icon-button" onClick={()=>{setModal(false);setEditing(null)}} aria-label="Close dialog"><X/></button></div><div className="modal-fields">{formReady&&fields.map(field=><label key={field.name}>{field.label}{field.type==='select'?<select name={field.name} required={field.required} multiple={field.multiple} defaultValue={field.multiple?(editing?.[field.name]||[]):(editing?.[field.name]??'')}>{!field.multiple&&<option value="">Select…</option>}{(options[field.options]||[]).filter(option=>field.name!=='parentId'||option.id!==editing?.id).map(option=><option key={option.id||option.name} value={field.options==='roles'?option.name:option.id||option.name}>{option.name||option.code}</option>)}</select>:<input autoFocus={field===fields[0]} name={field.name} type={field.type} readOnly={Boolean(editing&&master.fixedCode&&field.name==='code')} defaultValue={editing?.[field.name]??''} required={field.required} min={field.type==='number'?'0':undefined} step={field.type==='number'?'any':undefined}/>}</label>)}</div>{error&&<div className="error-text" role="alert">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>{setModal(false);setEditing(null)}}>Cancel</button><button className="primary-button" disabled={saving||!formReady}><Check size={16}/>{saving?'Saving…':editing?'Save changes':'Save record'}</button></div></form></div>}
+ </div>
+}
+
+function CreditDialog({ customer, onClose, canEditLimit, onSaved }) {
+ const dialog=useRef(null)
+ const [result,setResult]=useState(null)
+ const [error,setError]=useState('')
+ const [saving,setSaving]=useState(false)
+ const [notice,setNotice]=useState('')
+ useEffect(()=>{
+  const element=dialog.current
+  const controller=new AbortController()
+  element.showModal()
+  apiRequest(`/customers/${customer.id}/credit-status`,{signal:controller.signal})
+   .then(value=>{if(!controller.signal.aborted)setResult(value)})
+   .catch(cause=>{if(!controller.signal.aborted)setError(cause.message)})
+  return()=>{
+   controller.abort()
+   if(element.open)element.close()
+  }
+ },[customer.id])
+ const currency=new Intl.NumberFormat(undefined,{style:'currency',currency:'EGP'})
+ const fields=[['creditLimit','Credit limit'],['unpaidInvoices','Unpaid invoices'],
+  ['uninvoicedCommitments','Uninvoiced commitments'],['exposure','Total exposure'],['remainingCredit','Remaining credit']]
+ async function saveLimit(event){
+  event.preventDefault()
+  const creditLimit=new FormData(event.currentTarget).get('creditLimit')
+  setSaving(true);setError('');setNotice('')
+  try{
+   await apiRequest(`/customers/${customer.id}/credit-limit`,{method:'PATCH',body:JSON.stringify({creditLimit})})
+   setResult(await apiRequest(`/customers/${customer.id}/credit-status`))
+   setNotice('Credit limit saved.')
+   onSaved()
+  }catch(cause){setError(cause.message)}
+  finally{setSaving(false)}
+ }
+ return <dialog ref={dialog} className="modal procurement-dialog" aria-labelledby="credit-title"
+  onCancel={event=>{event.preventDefault();if(!saving)onClose()}}>
+  <div className="modal-head"><h2 id="credit-title">Credit status · {customer.name}</h2></div>
+  {error&&<p role="alert" className="error-text">{error}</p>}
+  {result?<dl className="procurement-items">
+   {fields.map(([key,label])=><div className="credit-metric" key={key}><dt>{label}</dt><dd>{currency.format(result[key])}</dd></div>)}
+  </dl>:!error&&<p role="status" className="procurement-note">Loading credit status…</p>}
+  {canEditLimit&&result&&<form className="modal-fields" onSubmit={saveLimit}>
+   <label>New credit limit<input name="creditLimit" type="number" min="0" step="0.01" defaultValue={result.creditLimit} required/></label>
+   <button className="primary-button" disabled={saving}>{saving?'Saving…':'Save credit limit'}</button>
+  </form>}
+  {notice&&<p role="status" className="procurement-note">{notice}</p>}
+  <div className="modal-actions"><button className="secondary-button" disabled={saving} onClick={onClose}>Close</button></div>
+ </dialog>
+}
+
+

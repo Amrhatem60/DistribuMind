@@ -23,6 +23,7 @@ import com.distribumind.modules.procurement.presentation.dto.PurchaseOrderRespon
 
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 
 @RestController
 @RequestMapping("/api/v1/purchase-orders")
@@ -35,30 +36,32 @@ public class PurchaseOrderController {
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','ADMIN')")
+  @PreAuthorize("hasRole('PURCHASING')")
   public PurchaseOrderResponse create(@Valid @RequestBody PurchaseOrderRequest request) {
     return service.create(request);
   }
 
   @GetMapping
+  @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE')")
   public Page<PurchaseOrderResponse> list(
       @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
     return service.list(pageable);
   }
 
   @GetMapping("/{id}")
+  @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE')")
   public PurchaseOrderResponse get(@PathVariable UUID id) {
     return service.get(id);
   }
 
   @PutMapping("/{id}")
-  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','ADMIN')")
+  @PreAuthorize("hasRole('PURCHASING')")
   public PurchaseOrderResponse update(@PathVariable UUID id, @Valid @RequestBody PurchaseOrderRequest request) {
     return service.update(id, request);
   }
 
   @PostMapping("/{id}/submit")
-  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','ADMIN')")
+  @PreAuthorize("hasRole('PURCHASING')")
   public PurchaseOrderResponse submit(@PathVariable UUID id) {
     return service.submit(id);
   }
@@ -70,8 +73,10 @@ public class PurchaseOrderController {
   }
 
   @PostMapping("/{id}/cancel")
-  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','ADMIN')")
-  public PurchaseOrderResponse cancel(@PathVariable UUID id) {
-    return service.cancel(id);
+  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER')")
+  public PurchaseOrderResponse cancel(@PathVariable UUID id, Authentication authentication) {
+    boolean manager = authentication.getAuthorities().stream()
+        .anyMatch(authority -> authority.getAuthority().equals("ROLE_MANAGER"));
+    return service.cancel(id, manager);
   }
 }

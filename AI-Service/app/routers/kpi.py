@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status
+﻿from fastapi import APIRouter, HTTPException, status
 
 from app.schemas.requests import KPISummaryRequest
 from app.schemas.responses import KPISummaryResponse
@@ -31,7 +31,7 @@ async def summarize_kpis(
 ) -> KPISummaryResponse:
 
     system_prompt, user_prompt = build_kpi_prompt(
-        request.business_data,
+        request.business_data.model_dump(mode="json", by_alias=True),
         request.response_language,
     )
 
@@ -56,3 +56,4 @@ async def summarize_kpis(
     return KPISummaryResponse(
         explanation=explanation,
     )
+

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status
+﻿from fastapi import APIRouter, HTTPException, status
 from app.schemas.requests import DemandInsightsRequest
 from app.schemas.responses import DemandInsightsResponse
 
@@ -30,7 +30,7 @@ async def get_demand_insights(
 ) -> DemandInsightsResponse:
 
     system_prompt, user_prompt = build_demand_prompt(
-        request.business_data,
+        request.business_data.model_dump(mode="json", by_alias=True),
         request.response_language,
     )
 
@@ -55,3 +55,4 @@ async def get_demand_insights(
     return DemandInsightsResponse(
         explanation=explanation,
     )
+

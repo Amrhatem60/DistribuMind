@@ -9,8 +9,14 @@ public class GoodsReceiptItem {
  @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="goods_receipt_id",nullable=false) private GoodsReceipt goodsReceipt;
  @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="purchase_order_item_id",nullable=false) private PurchaseOrderItem purchaseOrderItem;
  @Column(name="received_quantity",nullable=false,precision=16,scale=3) private BigDecimal receivedQuantity;
+ @Column(name="accepted_quantity",nullable=false,precision=16,scale=3) private BigDecimal acceptedQuantity;
  protected GoodsReceiptItem(){}
- public GoodsReceiptItem(PurchaseOrderItem poItem,BigDecimal quantity){this.purchaseOrderItem=poItem;this.receivedQuantity=quantity;}
+ public GoodsReceiptItem(PurchaseOrderItem poItem, BigDecimal receivedQuantity, BigDecimal acceptedQuantity) {
+  this.purchaseOrderItem = poItem;
+  this.receivedQuantity = receivedQuantity;
+  this.acceptedQuantity = acceptedQuantity;
+ }
+ public BigDecimal getAcceptedQuantity() { return acceptedQuantity; }
  void attach(GoodsReceipt receipt){this.goodsReceipt=receipt;}
  public UUID getId(){return id;} public PurchaseOrderItem getPurchaseOrderItem(){return purchaseOrderItem;} public BigDecimal getReceivedQuantity(){return receivedQuantity;}
 }

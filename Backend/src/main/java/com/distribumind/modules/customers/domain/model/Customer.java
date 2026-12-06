@@ -76,6 +76,7 @@ public class Customer {
     }
 
     public void setActive(boolean active) { this.active = active; }
+    public void setCreditLimit(BigDecimal creditLimit) { this.creditLimit = creditLimit; }
     public UUID getId() { return id; }
     public String getCode() { return code; }
     public String getName() { return name; }

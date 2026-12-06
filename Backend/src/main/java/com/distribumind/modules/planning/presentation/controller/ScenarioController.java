@@ -8,6 +8,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/scenarios")
@@ -20,13 +21,19 @@ public class ScenarioController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
+    @PreAuthorize("hasRole('MANAGER')")
     public ScenarioResponse create(@Valid @RequestBody ScenarioRequest request) {
         return service.create(request);
     }
 
+    @GetMapping
+    @PreAuthorize("hasRole('MANAGER')")
+    public List<ScenarioSummary> list() {
+        return service.list();
+    }
+
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
+    @PreAuthorize("hasRole('MANAGER')")
     public ScenarioResponse get(@PathVariable UUID id) {
         return service.get(id);
     }
@@ -38,7 +45,7 @@ public class ScenarioController {
     }
 
     @PostMapping("/{id}/explain")
-    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
+    @PreAuthorize("hasRole('MANAGER')")
     public ScenarioResponse explain(@PathVariable UUID id,
                                     @RequestBody(required = false) ScenarioExplainRequest request) {
         return service.explain(id, request);

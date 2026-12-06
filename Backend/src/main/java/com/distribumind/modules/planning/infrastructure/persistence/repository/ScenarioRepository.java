@@ -1,8 +1,17 @@
 package com.distribumind.modules.planning.infrastructure.persistence.repository;
 
 import com.distribumind.modules.planning.domain.model.Scenario;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.util.Optional;
 import java.util.UUID;
 
-public interface ScenarioRepository extends JpaRepository<Scenario, UUID> {}
+public interface ScenarioRepository extends JpaRepository<Scenario, UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select scenario from Scenario scenario where scenario.id = :id")
+    Optional<Scenario> lock(@Param("id") UUID id);
+}

@@ -1,0 +1,87 @@
+package com.distribumind.modules.finance.presentation.controller;
+
+import static com.distribumind.modules.finance.presentation.dto.BillingDtos.*;
+
+import com.distribumind.modules.finance.application.service.BillingService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1")
+public class BillingController {
+    private final BillingService billing;
+
+    public BillingController(BillingService billing) {
+        this.billing = billing;
+    }
+
+    @GetMapping("/invoices")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP')")
+    public List<Invoice> invoices(Authentication auth, @RequestParam(defaultValue = "0") @Min(0) int page,
+                                  @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return billing.invoices(scoped(auth), page, size);
+    }
+
+    @GetMapping("/invoices/{id}")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP')")
+    public InvoiceDetail invoice(@PathVariable UUID id, Authentication auth) {
+        return billing.invoice(id, scoped(auth));
+    }
+
+    @GetMapping("/customers/{id}/open-invoices")
+    @PreAuthorize("hasRole('FINANCE')")
+    public List<Invoice> open(@PathVariable UUID id) {
+        return billing.openInvoices(id);
+    }
+
+    @PostMapping("/invoices")
+    @PreAuthorize("hasRole('FINANCE')")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InvoiceDetail draft(@Valid @RequestBody InvoiceRequest request) {
+        return billing.createInvoice(request);
+    }
+
+    @PostMapping("/invoices/{id}/issue")
+    @PreAuthorize("hasRole('FINANCE')")
+    public InvoiceDetail issue(@PathVariable UUID id) {
+        return billing.issue(id);
+    }
+
+    @PostMapping("/invoices/{id}/void")
+    @PreAuthorize("hasRole('FINANCE')")
+    public InvoiceDetail voidInvoice(@PathVariable UUID id, @Valid @RequestBody VoidRequest request) {
+        return billing.voidInvoice(id, request.reason());
+    }
+
+    @GetMapping("/payments")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE')")
+    public List<Payment> payments(@RequestParam(defaultValue = "0") @Min(0) int page,
+                                  @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return billing.payments(page, size);
+    }
+
+    @GetMapping("/payments/{id}")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE')")
+    public Payment payment(@PathVariable UUID id) {
+        return billing.payment(id);
+    }
+
+    @PostMapping("/payments")
+    @PreAuthorize("hasRole('FINANCE')")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Payment payment(@RequestHeader("Idempotency-Key") UUID key, @Valid @RequestBody PaymentRequest request) {
+        return billing.recordPayment(key, request);
+    }
+
+    private boolean scoped(Authentication auth) {
+        return auth.getAuthorities().stream().noneMatch(authority ->
+                authority.getAuthority().equals("ROLE_MANAGER") || authority.getAuthority().equals("ROLE_FINANCE"));
+    }
+}

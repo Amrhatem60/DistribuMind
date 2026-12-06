@@ -52,6 +52,7 @@ public class JwtService {
                 .subject(user.getEmail())
                 .claim("uid", user.getId().toString())
                 .claim("type", "refresh")
+                .id(UUID.randomUUID().toString())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(refreshDays * 24 * 60 * 60)))
                 .signWith(key)

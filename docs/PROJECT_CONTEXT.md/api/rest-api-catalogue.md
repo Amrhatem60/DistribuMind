@@ -81,3 +81,36 @@
 
 
 
+
+---
+
+## Current source implementation notes (2026-12)
+
+The catalogue above is the approved target contract, not a claim that every listed endpoint exists. Current additional endpoints are:
+
+- `GET /api/v1/analytics/dashboard?from=&to=&warehouseId=` — supported operational counts; financial/delivery metrics are explicitly unavailable.
+- `GET /api/v1/analytics/dashboard/summary?from=&to=&warehouseId=` — AI explanation of only the returned operational counts and limitations.
+- `GET /api/v1/inventory/demand-plan?from=&to=&coverageDays=&warehouseId=` — deterministic plan based on ISSUE_OUT stock movement proxy.
+- `GET /api/v1/inventory/demand-plan/insights?from=&to=&coverageDays=&warehouseId=` — AI explanation of computed demand plan rows; the proxy is passed as an explicit source limitation.
+- `GET /api/v1/roles` — fixed role listing (ADMIN only); dynamic role/permission CRUD is not implemented.
+- Authenticated notification list/read endpoints under `/api/v1/notifications` are owner-scoped.
+
+Vehicle registry currently implements `GET /api/v1/vehicles` (MANAGER/DELIVERY), `POST /api/v1/vehicles` and `PATCH /api/v1/vehicles/{id}` (DELIVERY). Create/update writes audit events and duplicate registration numbers return HTTP 409. Assignment, delivery plans and stop completion remain unimplemented.
+
+Purchase-order drafts use `PUT /api/v1/purchase-orders/{id}` for editing. Receipt lines carry `receivedQuantity` and optional `acceptedQuantity`, which defaults to the received quantity. Posting updates order status to `PARTIALLY_RECEIVED` or `RECEIVED` based on physical receipts and posts only accepted stock. A manager can close the remaining quantity of a partly received order via the existing cancel action. The order is recorded as `CLOSED`.
+
+Stock transfers use `POST /api/v1/inventory/transfers/{id}/dispatch` and `POST /api/v1/inventory/transfers/{id}/receive` for WAREHOUSE. Dispatch deducts source stock and sets `IN_TRANSIT`. Receive adds the dispatched stock to the destination and sets `POSTED`. The existing `/post` operation still supports atomic transfers for existing callers.
+
+Managers can create, list, read, calculate and explain What-If scenarios. The baseline period is an inclusive `YYYY-MM-DD/YYYY-MM-DD` string. Calculations persist the formula version, source snapshot, metrics, assumptions and limitations. Explanation requires saved metrics and accepts a response language.
+
+Pricing uses `GET/POST /api/v1/price-lists`, `GET/PATCH /api/v1/price-lists/{id}`, and `POST /api/v1/price-lists/{id}/items`. Managers maintain lists and tiers. `GET /api/v1/pricing/quote?customerId=&productId=&quantity=&date=` returns the source list, currency, minimum quantity and unit price. Customer-specific rules take precedence over general rules. The highest qualifying tier wins within a list. Overlapping same-priority prices for the same product are rejected. Sales Representatives can access customer-specific pricing for assigned customers.
+
+Credit status uses `GET /api/v1/customers/{id}/credit-status` for Managers, Finance and scoped Sales Representatives. It reports unpaid issued invoices net of allocations and approved credit notes plus uninvoiced confirmed commitments. `PATCH /api/v1/customers/{id}/credit-limit` accepts `{"creditLimit": 250.00}` and records an audit event for Manager or Finance changes.
+
+Sales orders expose list, draft create/edit, confirm and cancel. Confirmation can use a Manager's `creditReason` and `discountReason` for approved exceptions. `POST /sales-orders/{id}/fulfil` requires a UUID `Idempotency-Key` and order-item quantities.
+
+Invoices are drafted from posted fulfilments and then issued or voided. `POST /payments` requires a UUID `Idempotency-Key` and explicitly allocates the full payment across the customer's invoices in one transaction. Partial payment of an invoice is supported.
+
+Delivery plans provide driver options, route creation, assignment, dispatch, stop updates, cancellation and completion under `/delivery-plans`. Returns provide eligible invoice lines, request, inspection, approval and receiving under `/returns`. Profitability reporting is available at `/analytics/profitability`.
+
+The AI service routes are protected by a service Bearer token outside development/test. Their payloads are feature-specific and strict; see `AI-Service/API_CONTRACT.md`. No endpoint should be considered end-to-end verified based on compilation alone.

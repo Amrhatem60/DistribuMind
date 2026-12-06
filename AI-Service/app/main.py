@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request, HTTPException
+﻿from fastapi import FastAPI, Request, HTTPException
 import logging
 import time
 import uuid
@@ -6,6 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi import Depends
+from app.security import require_internal_service_token
 from app.config import settings
 from app.routers.demand import router as demand_router
 from app.routers.kpi import router as kpi_router
@@ -50,6 +52,28 @@ async def request_logging_middleware(
 
     start_time = time.perf_counter()
 
+    if request.url.path.startswith("/ai/"):
+        content_length = request.headers.get("content-length")
+        if content_length and content_length.isdigit() and int(content_length) > 100_000:
+            return error_response(
+                request=request,
+                status_code=413,
+                code="PAYLOAD_TOO_LARGE",
+                message="The AI business payload exceeds the 100 KB limit.",
+            )
+        body = await request.body()
+        original_receive = request._receive
+        delivered = False
+
+        async def replay_body():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await original_receive()
+
+        request._receive = replay_body
+
     try:
         response = await call_next(request)
 
@@ -61,12 +85,14 @@ async def request_logging_middleware(
         response.headers["X-Request-ID"] = request_id
 
         logger.info(
-            "request_id=%s method=%s path=%s status=%s duration_ms=%s",
+            "request_id=%s method=%s path=%s status=%s duration_ms=%s content_type=%s content_length=%s",
             request_id,
             request.method,
             request.url.path,
             response.status_code,
             duration_ms,
+            request.headers.get("content-type", "unknown"),
+            request.headers.get("content-length", "unknown"),
         )
 
         return response
@@ -118,6 +144,22 @@ def error_response(
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
     from fastapi.responses import JSONResponse
+
+    try:
+        submitted = await request.json()
+        shape = sorted(submitted.keys()) if isinstance(submitted, dict) else type(submitted).__name__
+    except Exception as error:
+        position = getattr(error, "pos", "unknown")
+        message = getattr(error, "msg", type(error).__name__)
+        raw_body = await request.body()
+        first_byte = raw_body[:1].hex() or "empty"
+        shape = f"invalid-json:{message}@{position}:first-byte-{first_byte}"
+    logger.warning(
+        "request_id=%s validation_error_fields=%s payload_shape=%s",
+        getattr(request.state, "request_id", "unknown"),
+        [".".join(str(part) for part in error.get("loc", [])) for error in exc.errors()],
+        shape,
+    )
 
     safe_details = []
 
@@ -225,16 +267,21 @@ app.include_router(
     scenario_router,
     prefix="/ai",
     tags=["Scenario"],
+    dependencies=[Depends(require_internal_service_token)],
 )
 
 app.include_router(
     kpi_router,
     prefix="/ai",
     tags=["KPI"],
+    dependencies=[Depends(require_internal_service_token)],
 )
 
 app.include_router(
     demand_router,
     prefix="/ai",
     tags=["Demand"],
+    dependencies=[Depends(require_internal_service_token)],
 )
+
+

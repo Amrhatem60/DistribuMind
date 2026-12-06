@@ -1,0 +1,196 @@
+package com.distribumind.modules.returns.application.service;
+
+import static com.distribumind.modules.returns.presentation.dto.ReturnDtos.*;
+
+import com.distribumind.modules.audit.application.service.AuditService;
+import com.distribumind.modules.auth.api.CurrentUserFacade;
+import com.distribumind.modules.customers.application.service.CustomerService;
+import com.distribumind.modules.finance.api.ReturnBilling;
+import com.distribumind.modules.inventory.api.InventoryFacade;
+import com.distribumind.modules.returns.infrastructure.persistence.ReturnRepository;
+import com.distribumind.modules.sales.api.SalesBilling;
+import com.distribumind.modules.warehouses.application.service.WarehouseService;
+import com.distribumind.shared.document.DocumentNumberService;
+import com.distribumind.shared.exception.ConflictException;
+import com.distribumind.shared.exception.NotFoundException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+public class ReturnService {
+    private final ReturnRepository returns;
+    private final ReturnBilling billing;
+    private final SalesBilling sales;
+    private final InventoryFacade inventory;
+    private final WarehouseService warehouses;
+    private final CustomerService customers;
+    private final DocumentNumberService numbers;
+    private final CurrentUserFacade user;
+    private final AuditService audit;
+
+    public ReturnService(ReturnRepository returns, ReturnBilling billing, SalesBilling sales, InventoryFacade inventory,
+                         WarehouseService warehouses, CustomerService customers, DocumentNumberService numbers,
+                         CurrentUserFacade user, AuditService audit) {
+        this.returns = returns;
+        this.billing = billing;
+        this.sales = sales;
+        this.inventory = inventory;
+        this.warehouses = warehouses;
+        this.customers = customers;
+        this.numbers = numbers;
+        this.user = user;
+        this.audit = audit;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReturnRecord> list(boolean scoped) {
+        return returns.list(scoped ? customers.assignedCustomerIds(actor()) : null);
+    }
+
+    @Transactional(readOnly = true)
+    public ReturnRecord get(UUID id, boolean scoped) {
+        var record = find(id, false);
+        if (scoped && !actor().equals(customers.getForOrdering(record.customerId()).salesRepId())) {
+            throw new NotFoundException("Return not found");
+        }
+        return record;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReturnBilling.InvoiceReference> eligibleInvoices(int page, int size) {
+        return billing.issuedSales(page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EligibleLine> eligibleLines(UUID invoiceId) {
+        var invoice = billing.issuedSale(invoiceId);
+        var posted = sales.read(invoice.orderId(), false).items().stream()
+                .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
+        return invoice.lines().stream().filter(line -> posted.containsKey(line.fulfilmentItemId()))
+                .map(line -> new EligibleLine(line.fulfilmentItemId(), posted.get(line.fulfilmentItemId()).productId(),
+                        line.quantity().subtract(returns.used(invoiceId, line.fulfilmentItemId(), false))))
+                .filter(line -> line.remaining().signum() > 0).toList();
+    }
+
+    public ReturnRecord create(Request request) {
+        var invoice = billing.lockIssuedSale(request.invoiceId());
+        var posted = sales.read(invoice.orderId(), false).items().stream()
+                .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
+        var invoiced = invoice.lines().stream().collect(Collectors.toMap(ReturnBilling.InvoicedLine::fulfilmentItemId, Function.identity()));
+        UUID id = UUID.randomUUID();
+        String number = numbers.next("RETURN", "RET", LocalDate.now(ZoneId.of("Africa/Cairo")));
+        returns.create(id, number, invoice.customerId(), invoice.orderId(), request.invoiceId(), request.reason().strip());
+        var distinct = new HashSet<UUID>();
+        for (RequestLine item : request.items()) {
+            var source = posted.get(item.fulfilmentItemId());
+            var billed = invoiced.get(item.fulfilmentItemId());
+            if (!distinct.add(item.fulfilmentItemId()) || source == null || billed == null) {
+                throw new ConflictException("Select each posted invoice line at most once");
+            }
+            var used = returns.used(request.invoiceId(), item.fulfilmentItemId(), false);
+            if (used.add(item.quantity()).compareTo(billed.quantity()) > 0) {
+                throw new ConflictException("Return quantity exceeds the invoice quantity available for return");
+            }
+            returns.addItem(id, item.fulfilmentItemId(), source.productId(), source.orderItemId(), item.quantity());
+        }
+        record(id, "RETURN_REQUESTED", "Requested return " + number);
+        return find(id, false);
+    }
+
+    public ReturnRecord inspect(UUID id, Inspection inspection) {
+        var result = requireStatus(id, "REQUESTED");
+        var decisions = new HashMap<UUID, InspectionLine>();
+        for (var item : inspection.items()) {
+            if (decisions.putIfAbsent(item.returnItemId(), item) != null) throw new ConflictException("Inspect each line once");
+        }
+        if (decisions.size() != result.items().size()) throw new ConflictException("Inspect every return line");
+        for (ReturnLine line : result.items()) {
+            var decision = decisions.get(line.id());
+            if (decision == null) throw new ConflictException("Inspection contains an item from a different return");
+            if (decision.disposition() == Disposition.RESTOCKABLE) {
+                if (decision.warehouseId() == null) throw new ConflictException("Choose a restock warehouse");
+                warehouses.requireActive(decision.warehouseId());
+            } else if (decision.warehouseId() != null) {
+                throw new ConflictException("Only restockable items can have a restock warehouse");
+            }
+            returns.inspect(line.id(), decision);
+        }
+        boolean rejected = decisions.values().stream().allMatch(item -> item.disposition() == Disposition.REJECTED);
+        return advance(id, rejected ? "REJECTED" : "INSPECTED");
+    }
+
+    public ReturnRecord approve(UUID id) {
+        var result = requireStatus(id, "INSPECTED");
+        var invoice = billing.lockIssuedSale(result.invoiceId());
+        Map<UUID, ReturnBilling.InvoicedLine> invoiced = invoice.lines().stream()
+                .collect(Collectors.toMap(ReturnBilling.InvoicedLine::fulfilmentItemId, Function.identity()));
+        BigDecimal credit = BigDecimal.ZERO;
+        for (ReturnLine item : accepted(result)) {
+            var source = invoiced.get(item.fulfilmentItemId());
+            if (source == null) throw new ConflictException("Return line no longer has an issued invoice source");
+            BigDecimal alreadyApproved = returns.used(result.invoiceId(), item.fulfilmentItemId(), true);
+            BigDecimal next = alreadyApproved.add(item.quantity());
+            if (next.compareTo(source.quantity()) > 0) throw new ConflictException("Return exceeds invoiced quantity");
+            credit = credit.add(prorate(source, next).subtract(prorate(source, alreadyApproved)));
+        }
+        if (credit.signum() > 0) billing.creditReturn(result.invoiceId(), id, credit);
+        return advance(id, "APPROVED");
+    }
+
+    public ReturnRecord receive(UUID id) {
+        var result = requireStatus(id, "APPROVED");
+        var posted = sales.read(result.orderId(), true).items().stream()
+                .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
+        for (ReturnLine item : accepted(result)) {
+            var source = posted.get(item.fulfilmentItemId());
+            if (source == null) throw new ConflictException("Return line has no posted fulfilment source");
+            if (Disposition.RESTOCKABLE.name().equals(item.disposition())) {
+                inventory.restockReturn(id, item.productId(), item.warehouseId(), item.quantity(), source.unitCost());
+            }
+            sales.markReturned(item.orderItemId(), item.quantity());
+        }
+        return advance(id, "RECEIVED");
+    }
+
+    private List<ReturnLine> accepted(ReturnRecord result) {
+        return result.items().stream().filter(item -> !"REJECTED".equals(item.disposition())).toList();
+    }
+
+    private BigDecimal prorate(ReturnBilling.InvoicedLine source, BigDecimal quantity) {
+        return source.net().multiply(quantity).divide(source.quantity(), 2, RoundingMode.HALF_UP);
+    }
+
+    private ReturnRecord requireStatus(UUID id, String expected) {
+        var result = find(id, true);
+        if (!expected.equals(result.status())) throw new ConflictException("Return must be in " + expected + " status");
+        return result;
+    }
+
+    private ReturnRecord find(UUID id, boolean lock) {
+        return returns.find(id, lock).orElseThrow(() -> new NotFoundException("Return not found"));
+    }
+
+    private ReturnRecord advance(UUID id, String state) {
+        returns.status(id, state);
+        record(id, "RETURN_" + state, "Return changed to " + state);
+        return find(id, false);
+    }
+
+    private UUID actor() { return user.currentUserId().orElseThrow(); }
+
+    private void record(UUID id, String action, String summary) {
+        audit.record(actor(), action, "RETURN", id.toString(), summary);
+    }
+}

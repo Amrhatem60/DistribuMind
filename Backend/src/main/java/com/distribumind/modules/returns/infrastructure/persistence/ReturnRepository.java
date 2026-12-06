@@ -1,0 +1,85 @@
+package com.distribumind.modules.returns.infrastructure.persistence;
+
+import static com.distribumind.modules.returns.presentation.dto.ReturnDtos.*;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class ReturnRepository {
+    private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate named;
+
+    public ReturnRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+        this.named = new NamedParameterJdbcTemplate(jdbc);
+    }
+
+    private RowMapper<ReturnRecord> mapper() {
+        return (rs, row) -> {
+            UUID id = rs.getObject("id", UUID.class);
+            return new ReturnRecord(id, rs.getString("return_number"), rs.getObject("customer_id", UUID.class),
+                    rs.getObject("sales_order_id", UUID.class), rs.getObject("invoice_id", UUID.class),
+                    rs.getString("status"), rs.getString("reason"), rs.getTimestamp("created_at").toInstant(), items(id));
+        };
+    }
+
+    public Optional<ReturnRecord> find(UUID id, boolean lock) {
+        return jdbc.query("SELECT * FROM returns WHERE id = ?" + (lock ? " FOR UPDATE" : ""), mapper(), id)
+                .stream().findFirst();
+    }
+
+    public List<ReturnRecord> list(List<UUID> customers) {
+        if (customers == null) return jdbc.query("SELECT * FROM returns ORDER BY created_at DESC, id", mapper());
+        if (customers.isEmpty()) return List.of();
+        return named.query("SELECT * FROM returns WHERE customer_id IN (:customers) ORDER BY created_at DESC, id",
+                Map.of("customers", customers), mapper());
+    }
+
+    public void create(UUID id, String number, UUID customer, UUID order, UUID invoice, String reason) {
+        jdbc.update("""
+                INSERT INTO returns(id, return_number, customer_id, sales_order_id, invoice_id, reason)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, id, number, customer, order, invoice, reason);
+    }
+
+    public void addItem(UUID id, UUID source, UUID product, UUID orderItem, BigDecimal quantity) {
+        jdbc.update("""
+                INSERT INTO return_items(return_id, fulfilment_item_id, product_id, sales_order_item_id, quantity, disposition)
+                VALUES (?, ?, ?, ?, ?, 'PENDING')
+                """, id, source, product, orderItem, quantity);
+    }
+
+    public void inspect(UUID id, InspectionLine request) {
+        jdbc.update("UPDATE return_items SET disposition = ?, restock_warehouse_id = ?, reason = ? WHERE id = ?",
+                request.disposition().name(), request.warehouseId(), request.notes(), id);
+    }
+
+    public BigDecimal used(UUID invoice, UUID fulfilmentItem, boolean approvedOnly) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(item.quantity), 0) FROM return_items item JOIN returns ret ON ret.id = item.return_id
+                WHERE ret.invoice_id = ? AND item.fulfilment_item_id = ? AND item.disposition <> 'REJECTED'
+                  AND ret.status <> 'REJECTED' AND (NOT ? OR ret.status IN ('APPROVED', 'RECEIVED'))
+                """, BigDecimal.class, invoice, fulfilmentItem, approvedOnly);
+    }
+
+    public void status(UUID id, String status) {
+        jdbc.update("UPDATE returns SET status = ? WHERE id = ?", status, id);
+    }
+
+    private List<ReturnLine> items(UUID id) {
+        return jdbc.query("""
+                SELECT * FROM return_items WHERE return_id = ? ORDER BY product_id, id
+                """, (rs, row) -> new ReturnLine(rs.getObject("id", UUID.class),
+                rs.getObject("fulfilment_item_id", UUID.class), rs.getObject("product_id", UUID.class),
+                rs.getObject("sales_order_item_id", UUID.class), rs.getBigDecimal("quantity"), rs.getString("disposition"),
+                rs.getObject("restock_warehouse_id", UUID.class), rs.getString("reason")), id);
+    }
+}

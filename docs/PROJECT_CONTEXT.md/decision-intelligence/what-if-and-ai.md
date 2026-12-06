@@ -1,5 +1,20 @@
 # Decision Intelligence: What-If + AI
 
+## Implemented model version 1.0.0
+
+The comparison records the selected date range, source snapshot, entered assumptions and metrics. Reopening a scenario uses the saved snapshot. Percentage change is undefined when the baseline is zero. An AI explanation uses only these calculated metrics and the model's assumptions and limitations.
+
+| Model | Baseline | Deterministic comparison |
+|---|---|---|
+| New warehouse | Posted receipt activity in the selected period | Additional setup and recurring rent over the entered number of months |
+| Wholesale price change | Product quantities and amounts from issued invoices, and captured fulfilment costs when available | Entered price and volume change determine revenue and estimated gross profit |
+| Larger purchase | Current warehouse balance and known weighted-average cost, with posted receipts for the selected period | Compare purchase spend, resulting stock units and weighted-average cost under both purchase assumptions |
+| Additional vehicles | Current registered active kilogram capacity, with delivered stop count from completed plans | Add the entered vehicle capacity and incremental monthly cost |
+| Increase customer credit | Current unpaid invoice balances and uninvoiced confirmed commitments | Compare credit limit, exposure and remaining headroom with the entered sales assumption |
+| Supplier change | Accepted receipt quantities, purchasing costs and receipt lead time in the selected period | Compare unit cost, spend at the same entered quantity and lead time |
+
+The models leave unsupported probability estimates unavailable, including stockout, overdue and on-time probability. These results are decision support and never write to operating records.
+
 > Scenario types, calculation/AI flow, AI endpoints, KPI formulas and limitations.
 
 **Source:** `project-documentation.pdf`, pages 44–46. This file is an organized extraction, not a replacement for the source PDF.

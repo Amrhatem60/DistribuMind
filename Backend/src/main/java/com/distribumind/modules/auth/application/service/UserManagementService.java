@@ -2,6 +2,7 @@ package com.distribumind.modules.auth.application.service;
 
 import com.distribumind.modules.auth.domain.model.Role;
 import com.distribumind.modules.auth.domain.model.User;
+import com.distribumind.modules.auth.infrastructure.persistence.repository.RefreshTokenRepository;
 import com.distribumind.modules.auth.infrastructure.persistence.repository.RoleRepository;
 import com.distribumind.modules.auth.infrastructure.persistence.repository.UserRepository;
 import com.distribumind.modules.auth.presentation.dto.UserDtos.*;
@@ -13,6 +14,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -23,13 +25,16 @@ import java.util.UUID;
 public class UserManagementService {
     private final UserRepository users;
     private final RoleRepository roles;
+    private final RefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
 
     public UserManagementService(UserRepository users,
                                  RoleRepository roles,
+                                 RefreshTokenRepository refreshTokens,
                                  PasswordEncoder passwordEncoder) {
         this.users = users;
         this.roles = roles;
+        this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -64,6 +69,9 @@ public class UserManagementService {
     public UserAdminResponse setStatus(UUID id, SetUserStatusRequest request) {
         User user = find(id);
         user.setActive(request.active());
+        if (!request.active()) {
+            refreshTokens.revokeAllActiveByUserId(id, Instant.now());
+        }
         return response(user);
     }
 
