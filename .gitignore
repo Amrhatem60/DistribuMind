@@ -1,34 +1,3 @@
-# Environment & Secrets
+node_modules
+dist
 .env
-.env.*
-!.env.example
-
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-.venv/
-venv/
-env/
-.pytest_cache/
-*.egg-info/
-
-# Java / Maven (Backend)
-Backend/target/
-target/
-*.class
-*.jar
-*.war
-*.log
-
-# Frontend / Node (if applicable)
-node_modules/
-dist/
-build/
-.next/
-
-# IDEs & OS files
-.idea/
-*.iml
-.DS_Store
-Thumbs.db
