@@ -14,12 +14,17 @@ public class StockTransfer {
     @Column(length=500) private String notes;
     @Column(name="created_at", nullable=false, updatable=false) private Instant createdAt;
     @Column(name="posted_at") private Instant postedAt;
+    @Column(name="dispatched_at") private Instant dispatchedAt;
+    @Column(name="received_at") private Instant receivedAt;
     @OneToMany(mappedBy="transfer", cascade=CascadeType.ALL, orphanRemoval=true, fetch=FetchType.LAZY)
     @OrderBy("id ASC") private List<StockTransferItem> items = new ArrayList<>();
     protected StockTransfer() {}
     public StockTransfer(UUID source, UUID destination, String notes) { this.sourceWarehouseId=source; this.destinationWarehouseId=destination; this.notes=notes; }
     public void addItem(StockTransferItem item) { item.attach(this); items.add(item); }
     public void markPosted() { this.status=StockTransferStatus.POSTED; this.postedAt=Instant.now(); }
+    public void markDispatched() { this.status=StockTransferStatus.IN_TRANSIT; this.dispatchedAt=Instant.now(); }
+    public void markReceived() { markPosted(); this.receivedAt=postedAt; }
+    public Instant getDispatchedAt() { return dispatchedAt; }
     public void cancel() { this.status=StockTransferStatus.CANCELLED; }
     @PrePersist void onCreate(){createdAt=Instant.now();}
     public UUID getId(){return id;} public UUID getSourceWarehouseId(){return sourceWarehouseId;} public UUID getDestinationWarehouseId(){return destinationWarehouseId;}

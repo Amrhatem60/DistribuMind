@@ -1,42 +1,43 @@
 # DistribuMind Backend
 
-Spring Boot backend organized as a modular monolith with feature modules and Clean Architecture-inspired layers.
+Java 17 / Spring Boot modular monolith. Spring owns business logic and PostgreSQL access. Browser business routes use `/api/v1`; JWT authentication endpoints use `/auth`.
 
-## Architecture
+## Current module coverage
 
-- `shared/`: cross-module concerns only (shared exceptions, common response/configuration components).
-- `modules/<module>/domain/`: business model and domain types.
-- `modules/<module>/application/`: use cases and application services.
-- `modules/<module>/infrastructure/`: persistence adapters and Spring Data repositories.
-- `modules/<module>/presentation/`: REST controllers and request/response DTOs.
-
-The existing JPA entities remain in each module's `domain/model` package to preserve the current model and behavior. They are still persistence-aware; a future deeper clean-architecture refactor can separate pure domain objects from JPA persistence models if needed.
-
-## Modules
-
-`catalog`, `inventory`, `procurement`, `suppliers`, `warehouses`, `planning`, and `analytics`. Inventory transfers and procurement receiving remain feature slices within their owning modules.
-
-## Requirements
-
-- Java 17+
-- Maven 3.9+
-- Docker Desktop (for local PostgreSQL)
+The API includes catalog and identity, sourcing and inventory, pricing, order-to-cash, delivery, returns, planning/scenarios and analytics. See the project progress records for tested workflow coverage and unresolved acceptance criteria.
 
 ## Run locally
 
-1. Copy `.env.example` to `.env` and adjust credentials if needed.
-2. Start PostgreSQL: `docker compose up -d`
-3. Run the API: `mvn spring-boot:run`
-4. Run tests: `mvn test`
+Requirements: Java 17+, Maven 3.9+, Docker Desktop for local PostgreSQL and Testcontainers.
 
-Swagger UI: `http://localhost:8080/swagger-ui.html`
+1. Copy `.env.example` to `.env` and configure local values. Never commit secrets.
+2. Start PostgreSQL with `docker compose up -d`.
+3. From this directory, start the API with `mvn spring-boot:run '-Dspring-boot.run.arguments=--spring.config.import=optional:file:.env[.properties]'`. Match `DB_URL` to the port in `POSTGRES_PORT`.
+4. Run unit and integration tests with `mvn test`.
 
-## Database migrations
+Swagger UI is available at `http://localhost:8080/swagger-ui.html` when the API runs.
 
-Flyway migrations are under `src/main/resources/db/migration` (V1–V8). Before merging into the team's shared backend, coordinate migration version ownership to avoid duplicate version numbers.
+## Database and migrations
 
-## Notes
+Flyway migrations V1–V23 are under `src/main/resources/db/migration`. Hibernate uses `ddl-auto=validate`. V14 preserves existing receipts and derives purchase-order receiving status. V15 permits in-transit stock transfers. V16–V23 add price provenance, fulfilment/invoice allocation metadata, delivery events, return links, scenario snapshots, credit-note dates and reorder targets.
 
-- Existing endpoint paths, service behavior, database migrations, and dependency declarations have been retained while packages were reorganized.
-- Authentication/RBAC and notification integration remain dependent on the team's shared contracts, as described in the existing implementation scope.
-- Verify the project in the team's Java/Maven environment with `mvn clean test`.
+## AI integration
+
+Spring calls FastAPI; the browser does not call the AI service. Configure the same random `AI_SERVICE_TOKEN` for Spring and FastAPI in non-development environments. The AI service accepts only typed allowlisted payloads and explains backend-supplied values; it does not calculate business outcomes.
+
+## Implemented vehicle endpoints
+
+- `GET /api/v1/vehicles` is available to MANAGER and DELIVERY roles.
+- `POST /api/v1/vehicles` and `PATCH /api/v1/vehicles/{id}` are available to DELIVERY and persist audit events.
+- This is a basic vehicle registry. Delivery assignment, planning and stop completion are not implemented. Duplicate registration numbers return HTTP 409.
+
+## Verification limitations
+
+`docker-compose.yml` starts PostgreSQL. Run Testcontainers tests with a separate disposable database. On Docker Desktop for Windows, use the named pipe and a client API version the engine accepts if its default negotiation fails:
+
+```powershell
+$env:DOCKER_HOST = 'npipe:////./pipe/docker_engine'
+mvn '-Dapi.version=1.44' test
+```
+
+The root implementation progress report tracks verification evidence and remaining project scope.

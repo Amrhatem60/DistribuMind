@@ -12,11 +12,14 @@ public final class PlanningDtos {
     public record ReorderLevelRequest(
             @NotNull UUID productId,
             @NotNull UUID warehouseId,
-            @NotNull @DecimalMin(value = "0", inclusive = true) @Digits(integer = 13, fraction = 3) BigDecimal reorderLevel
+            @NotNull @DecimalMin("0") @Digits(integer = 13, fraction = 3) BigDecimal reorderLevel,
+            @DecimalMin("0") @Digits(integer = 13, fraction = 3) BigDecimal targetQuantity
     ) {}
-    public record ReorderLevelResponse(UUID productId, UUID warehouseId, BigDecimal reorderLevel, BigDecimal onHand, boolean lowStock) {}
+    public record ReorderLevelResponse(UUID productId, UUID warehouseId, BigDecimal reorderLevel, BigDecimal onHand,
+                                       boolean lowStock, BigDecimal availableQuantity, BigDecimal targetQuantity,
+                                       BigDecimal suggestedReplenishment) {}
     public record DemandPlanRow(UUID productId, String productName, UUID warehouseId, String warehouseName,
                                 BigDecimal totalDemand, BigDecimal averageDailyDemand, BigDecimal onHand,
                                 BigDecimal suggestedReplenishment, LocalDate from, LocalDate to, int coverageDays,
-                                String demandSource) {}
+                                String demandSource, BigDecimal actualInvoicedUnits) {}
 }

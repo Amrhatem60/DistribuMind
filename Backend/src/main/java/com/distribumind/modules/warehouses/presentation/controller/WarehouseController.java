@@ -15,15 +15,15 @@ public class WarehouseController {
     private final WarehouseService service;
     public WarehouseController(WarehouseService service) { this.service = service; }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','WAREHOUSE')")
+    @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse create(@Valid @RequestBody CreateWarehouseRequest r) { return service.create(r); }
     @GetMapping public List<WarehouseResponse> list() { return service.list(); }
     @GetMapping("/{id}") public WarehouseResponse get(@PathVariable UUID id) { return service.get(id); }
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','WAREHOUSE')")
+    @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateWarehouseRequest r) { return service.update(id, r); }
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','WAREHOUSE')")
+    @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse status(@PathVariable UUID id, @RequestParam boolean active) { return service.setActive(id, active); }
     @GetMapping("/{id}/stock") public List<WarehouseStockResponse> stock(@PathVariable UUID id) { return service.getStock(id); }
 }

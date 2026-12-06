@@ -13,13 +13,19 @@ from app.services.claude_client import (
 
 client = TestClient(app)
 
-VALID_PAYLOAD = {
-    "response_language": "en",
-    "business_data": {
-        "revenue": 100000,
-        "cost": 70000,
-        "profit": 30000,
-    },
+VALID_PAYLOADS = {
+    "/ai/explain-scenario": {"response_language": "en", "business_data": {
+        "scenarioName": "Price adjustment", "scenarioType": "PRICE_CHANGE",
+        "snapshotAt": "2026-12-01T00:00:00Z", "metrics": [{"name": "Net sales",
+            "baselineValue": 100, "proposedValue": 110, "absoluteDelta": 10,
+            "percentageDelta": 10, "unit": "EGP"}], "assumptions": [], "limitations": []}},
+    "/ai/summarize-kpis": {"response_language": "en", "business_data": {
+        "metrics": [{"name": "Net sales", "value": 100000, "unit": "EGP"}], "limitations": []}},
+    "/ai/demand-insights": {"response_language": "en", "business_data": {
+        "from": "2026-11-01", "to": "2026-11-30", "coverageDays": 30,
+        "rows": [{"productName": "Product A", "warehouseName": "Main", "totalDemand": 30,
+            "averageDailyDemand": 1, "onHand": 10, "suggestedReplenishment": 20,
+            "demandSource": "ISSUE_OUT stock movements (proxy)"}]}}
 }
 
 ENDPOINTS = [
@@ -55,7 +61,7 @@ class TestAIService(unittest.TestCase):
 
                     response = client.post(
                         endpoint,
-                        json=VALID_PAYLOAD,
+                        json=VALID_PAYLOADS[endpoint],
                     )
 
                     self.assertEqual(response.status_code, 200)
@@ -69,9 +75,10 @@ class TestAIService(unittest.TestCase):
     def test_arabic_language_is_passed_to_prompt(self):
         payload = {
             "response_language": "ar",
-            "business_data": {
-                "revenue": 100000,
-            },
+            "business_data": {"scenarioName": "Price adjustment", "scenarioType": "PRICE_CHANGE",
+                "snapshotAt": "2026-12-01T00:00:00Z", "metrics": [{"name": "Net sales",
+                    "baselineValue": 100, "proposedValue": 110, "absoluteDelta": 10,
+                    "percentageDelta": 10, "unit": "EGP"}]},
         }
 
         with patch(
@@ -98,15 +105,15 @@ class TestAIService(unittest.TestCase):
 
                 self.assertEqual(response.status_code, 200)
 
-                mocked_builder.assert_called_once_with(
-                    {"revenue": 100000},
-                    "ar",
-                )
+                mocked_builder.assert_called_once()
+                sent_data, sent_language = mocked_builder.call_args.args
+                self.assertEqual(sent_language, "ar")
+                self.assertEqual(sent_data["metrics"][0]["baselineValue"], "100")
 
     def test_default_language_is_english(self):
         payload = {
             "business_data": {
-                "revenue": 100000,
+                "metrics": [{"name": "Net sales", "value": 100000, "unit": "EGP"}],
             }
         }
 
@@ -134,16 +141,19 @@ class TestAIService(unittest.TestCase):
 
                 self.assertEqual(response.status_code, 200)
 
-                mocked_builder.assert_called_once_with(
-                    {"revenue": 100000},
-                    "en",
-                )
+                mocked_builder.assert_called_once()
+                sent_data, sent_language = mocked_builder.call_args.args
+                self.assertEqual(sent_language, "en")
+                self.assertEqual(sent_data["metrics"][0]["value"], "100000")
 
     def test_legacy_language_location(self):
         payload = {
             "business_data": {
                 "response_language": "ar",
-                "revenue": 100000,
+                "scenarioName": "Price adjustment", "scenarioType": "PRICE_CHANGE",
+                "snapshotAt": "2026-12-01T00:00:00Z", "metrics": [{"name": "Net sales",
+                    "baselineValue": 100, "proposedValue": 110, "absoluteDelta": 10,
+                    "percentageDelta": 10, "unit": "EGP"}],
             }
         }
 
@@ -171,10 +181,10 @@ class TestAIService(unittest.TestCase):
 
                 self.assertEqual(response.status_code, 200)
 
-                mocked_builder.assert_called_once_with(
-                    {"revenue": 100000},
-                    "ar",
-                )
+                mocked_builder.assert_called_once()
+                sent_data, sent_language = mocked_builder.call_args.args
+                self.assertEqual(sent_language, "ar")
+                self.assertEqual(sent_data["metrics"][0]["baselineValue"], "100")
 
     def test_empty_business_data_is_rejected(self):
         payload = {
@@ -193,7 +203,7 @@ class TestAIService(unittest.TestCase):
         payload = {
             "response_language": "fr",
             "business_data": {
-                "revenue": 100000,
+                "metrics": [{"name": "Net sales", "value": 100000, "unit": "EGP"}],
             },
         }
 
@@ -208,7 +218,7 @@ class TestAIService(unittest.TestCase):
         payload = {
             "response_language": "en",
             "business_data": {
-                "revenue": 100000,
+                "metrics": [{"name": "Net sales", "value": 100000, "unit": "EGP"}],
             },
             "unexpected_field": True,
         }
@@ -232,7 +242,7 @@ class TestAIService(unittest.TestCase):
             json=payload,
         )
 
-        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.status_code, 413)
 
     def test_request_id_header_exists(self):
         with patch.object(
@@ -245,7 +255,7 @@ class TestAIService(unittest.TestCase):
 
             response = client.post(
                 "/ai/explain-scenario",
-                json=VALID_PAYLOAD,
+                json=VALID_PAYLOADS["/ai/explain-scenario"],
             )
 
             self.assertEqual(response.status_code, 200)
@@ -264,7 +274,7 @@ class TestAIService(unittest.TestCase):
 
             response = client.post(
                 "/ai/explain-scenario",
-                json=VALID_PAYLOAD,
+                json=VALID_PAYLOADS["/ai/explain-scenario"],
             )
 
             self.assertEqual(response.status_code, 503)
@@ -282,7 +292,7 @@ class TestAIService(unittest.TestCase):
 
             response = client.post(
                 "/ai/explain-scenario",
-                json=VALID_PAYLOAD,
+                json=VALID_PAYLOADS["/ai/explain-scenario"],
             )
 
             self.assertEqual(response.status_code, 502)
@@ -300,7 +310,7 @@ class TestAIService(unittest.TestCase):
 
             response = client.post(
                 "/ai/explain-scenario",
-                json=VALID_PAYLOAD,
+                json=VALID_PAYLOADS["/ai/explain-scenario"],
             )
 
             self.assertEqual(response.status_code, 502)

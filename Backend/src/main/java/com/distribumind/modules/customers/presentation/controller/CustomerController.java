@@ -22,7 +22,7 @@ public class CustomerController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP','FINANCE','DELIVERY','PURCHASING')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP','FINANCE','PURCHASING')")
     public Page<CustomerResponse> list(
             @RequestParam(required = false) String q,
             @PageableDefault(size = 20, sort = "name") Pageable pageable) {
@@ -30,29 +30,35 @@ public class CustomerController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP','FINANCE','DELIVERY','PURCHASING')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP','FINANCE','PURCHASING')")
     public CustomerResponse get(@PathVariable UUID id) {
         return service.get(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
     public CustomerResponse create(@Valid @RequestBody CustomerRequest request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
     public CustomerResponse update(@PathVariable UUID id,
                                    @Valid @RequestBody CustomerRequest request) {
         return service.update(id, request);
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasRole('MANAGER')")
     public CustomerResponse status(@PathVariable UUID id,
                                    @RequestParam boolean active) {
         return service.setActive(id, active);
+    }
+
+    @PatchMapping("/{id}/credit-limit")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE')")
+    public CustomerResponse creditLimit(@PathVariable UUID id, @Valid @RequestBody CreditLimitRequest request) {
+        return service.changeCreditLimit(id, request.creditLimit());
     }
 }

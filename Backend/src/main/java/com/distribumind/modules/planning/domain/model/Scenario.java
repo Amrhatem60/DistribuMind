@@ -5,7 +5,9 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -42,6 +44,17 @@ public class Scenario {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+    @Column(name = "formula_version", length = 40)
+    private String formulaVersion;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "baseline_snapshot", columnDefinition = "jsonb")
+    private Map<String, Object> baselineSnapshot;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private List<String> assumptions;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private List<String> limitations;
 
     protected Scenario() {}
 
@@ -56,12 +69,21 @@ public class Scenario {
 
     @PrePersist
     void onCreate() {
-        Instant now = Instant.now();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         snapshotAt = now;
         createdAt = now;
     }
 
-    public void setStatus(String status) { this.status = status; }
+    public void recordCalculation(String formulaVersion, Map<String, Object> baselineSnapshot,
+                                  List<String> assumptions, List<String> limitations) {
+        this.formulaVersion = formulaVersion;
+        this.baselineSnapshot = baselineSnapshot;
+        this.assumptions = assumptions;
+        this.limitations = limitations;
+        this.snapshotAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        this.status = "RUN";
+        this.aiSummary = null;
+    }
     public void setAiSummary(String aiSummary) { this.aiSummary = aiSummary; }
     public UUID getId() { return id; }
     public String getName() { return name; }
@@ -71,4 +93,8 @@ public class Scenario {
     public Map<String, Object> getInputs() { return inputs; }
     public String getStatus() { return status; }
     public String getAiSummary() { return aiSummary; }
+    public String getFormulaVersion() { return formulaVersion; }
+    public Map<String, Object> getBaselineSnapshot() { return baselineSnapshot; }
+    public List<String> getAssumptions() { return assumptions; }
+    public List<String> getLimitations() { return limitations; }
 }

@@ -49,6 +49,7 @@
 package com.distribumind.modules.inventory.application.service.transfer;
 
 import java.util.HashSet;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -168,10 +169,7 @@ public class StockTransferService {
     public TransferResponse post(UUID id) {
 
         // Lock the transfer row to prevent concurrent posting.
-        StockTransfer transfer = transfers.findByIdForUpdate(id)
-                .orElseThrow(() -> new NotFoundException(
-                        "Stock transfer not found"
-                ));
+        StockTransfer transfer = lock(id);
 
         if (transfer.getStatus() != StockTransferStatus.DRAFT) {
             throw new ConflictException(
@@ -201,9 +199,33 @@ public class StockTransferService {
         return response(transfer);
     }
 
+    public TransferResponse dispatch(UUID id) {
+        StockTransfer transfer = lock(id);
+        if (transfer.getStatus() != StockTransferStatus.DRAFT) {
+            throw new ConflictException("Only draft transfers can be dispatched");
+        }
+        List<InventoryService.TransferStockLine> lines = transfer.getItems().stream()
+                .map(item -> new InventoryService.TransferStockLine(item.getProductId(), item.getQuantity()))
+                .sorted(Comparator.comparing(InventoryService.TransferStockLine::productId))
+                .toList();
+        inventory.dispatchTransfer(id, transfer.getSourceWarehouseId(), transfer.getDestinationWarehouseId(), lines);
+        transfer.markDispatched();
+        return response(transfer);
+    }
+
+    public TransferResponse receive(UUID id) {
+        StockTransfer transfer = lock(id);
+        if (transfer.getStatus() != StockTransferStatus.IN_TRANSIT) {
+            throw new ConflictException("Only in-transit transfers can be received");
+        }
+        inventory.receiveTransfer(id, transfer.getDestinationWarehouseId(), transfer.getItems().size());
+        transfer.markReceived();
+        return response(transfer);
+    }
+
     public TransferResponse cancel(UUID id) {
 
-        StockTransfer transfer = find(id);
+        StockTransfer transfer = lock(id);
 
         if (transfer.getStatus() != StockTransferStatus.DRAFT) {
             throw new ConflictException(
@@ -221,6 +243,11 @@ public class StockTransferService {
                 .orElseThrow(() -> new NotFoundException(
                         "Stock transfer not found"
                 ));
+    }
+
+    private StockTransfer lock(UUID id) {
+        return transfers.findByIdForUpdate(id)
+                .orElseThrow(() -> new NotFoundException("Stock transfer not found"));
     }
 
     private TransferResponse response(StockTransfer transfer) {
@@ -242,7 +269,8 @@ public class StockTransferService {
                 transfer.getNotes(),
                 transfer.getCreatedAt(),
                 transfer.getPostedAt(),
-                items
+                items,
+                transfer.getDispatchedAt()
         );
     }
 

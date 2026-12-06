@@ -1,7 +1,11 @@
 package com.distribumind.modules.inventory;
 
+import com.distribumind.modules.audit.application.service.AuditService;
 import com.distribumind.modules.auth.application.service.CurrentUserService;
 import com.distribumind.modules.inventory.application.service.InventoryService;
+import com.distribumind.modules.inventory.application.service.transfer.StockTransferService;
+import com.distribumind.modules.inventory.presentation.dto.transfer.StockTransferDtos.CreateRequest;
+import com.distribumind.modules.inventory.presentation.dto.transfer.StockTransferDtos.ItemRequest;
 import com.distribumind.modules.inventory.infrastructure.persistence.repository.InventoryBalanceRepository;
 import com.distribumind.modules.sales.application.service.SalesOrderReservationService;
 import com.distribumind.modules.warehouses.application.service.WarehouseService;
@@ -41,6 +45,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({
         InventoryService.class,
+        AuditService.class,
+        StockTransferService.class,
         SalesOrderReservationService.class,
         WarehouseService.class,
         CurrentUserService.class,
@@ -65,6 +71,9 @@ class InventoryPostgresIntegrationTest {
 
     @Autowired
     private InventoryService inventory;
+
+    @Autowired
+    private StockTransferService transfers;
 
     @Autowired
     private SalesOrderReservationService reservations;
@@ -259,9 +268,29 @@ class InventoryPostgresIntegrationTest {
                 fixture.productId()
         ));
         assertEquals(2, jdbc.queryForObject(
-                "SELECT count(*) FROM stock_movements WHERE reference_type = 'STOCK_TRANSFER' AND unit_cost = 12.0000",
-                Integer.class
+                "SELECT count(*) FROM stock_movements WHERE reference_type = 'STOCK_TRANSFER' AND unit_cost = 12.0000 AND product_id = ?",
+                Integer.class, fixture.productId()
         ));
+    }
+
+    @Test
+    void stagedTransferMovesOnlyOneWarehouseAtEachStepAndRejectsRetries() {
+        Fixture fixture = fixture(new BigDecimal("5.000"), new BigDecimal("12.0000"), true);
+        UUID destination = createWarehouse();
+        UUID transferId = transfers.create(new CreateRequest(fixture.warehouseId(), destination,
+                List.of(new ItemRequest(fixture.productId(), new BigDecimal("2.000"))), null)).id();
+
+        assertThrows(ConflictException.class, () -> transfers.receive(transferId));
+        assertEquals("IN_TRANSIT", transfers.dispatch(transferId).status());
+        assertBalance(fixture, "3.000", "0.000", "3.000");
+        assertTrue(inventory.balances(fixture.productId(), destination).isEmpty());
+        assertThrows(ConflictException.class, () -> transfers.dispatch(transferId));
+        assertThrows(ConflictException.class, () -> transfers.cancel(transferId));
+
+        assertEquals("POSTED", transfers.receive(transferId).status());
+        assertEquals(new BigDecimal("2.000"), inventory.balances(fixture.productId(), destination).get(0).quantity());
+        assertThrows(ConflictException.class, () -> transfers.receive(transferId));
+        assertBalance(fixture, "3.000", "0.000", "3.000");
     }
 
     @Test

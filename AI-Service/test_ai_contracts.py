@@ -16,18 +16,21 @@ class TestAIContracts(unittest.TestCase):
             "/ai/demand-insights",
         ]
 
-        payload = {
-            "response_language": "en",
-            "business_data": {
-                "reporting_period": "2026-12",
-                "metrics": [
-                    {
-                        "name": "Net Sales",
-                        "value": 100000,
-                        "unit": "EGP",
-                    }
-                ],
-            },
+        payloads = {
+            "/ai/explain-scenario": {"business_data": {
+                "scenarioName": "Price adjustment", "scenarioType": "PRICE_CHANGE",
+                "snapshotAt": "2026-12-01T00:00:00Z", "metrics": [{
+                    "name": "Net sales", "baselineValue": 100, "proposedValue": 110,
+                    "absoluteDelta": 10, "percentageDelta": 10, "unit": "EGP"}],
+                "assumptions": [], "limitations": []}},
+            "/ai/summarize-kpis": {"business_data": {"metrics": [
+                {"name": "Active products", "value": 12, "unit": "count"}], "limitations": []}},
+            "/ai/demand-insights": {"business_data": {
+                "from": "2026-11-01", "to": "2026-11-30", "coverageDays": 30,
+                "rows": [{"productName": "Product A", "warehouseName": "Main",
+                    "totalDemand": 30, "averageDailyDemand": 1, "onHand": 10,
+                    "suggestedReplenishment": 20,
+                    "demandSource": "ISSUE_OUT stock movements (proxy)"}]}}
         }
 
         for endpoint in endpoints:
@@ -41,7 +44,7 @@ class TestAIContracts(unittest.TestCase):
 
                 response = self.client.post(
                     endpoint,
-                    json=payload,
+                    json={"response_language": "en", **payloads[endpoint]},
                 )
 
                 self.assertEqual(response.status_code, 200)
@@ -66,7 +69,7 @@ class TestAIContracts(unittest.TestCase):
                 "/ai/summarize-kpis",
                 json={
                     "response_language": "ar",
-                    "business_data": {"revenue": 100000},
+                    "business_data": {"metrics": [{"name": "Revenue", "value": 100000}]},
                 },
             )
 
@@ -94,7 +97,7 @@ class TestAIContracts(unittest.TestCase):
             response = self.client.post(
                 "/ai/summarize-kpis",
                 json={
-                    "business_data": {"revenue": 100000},
+                    "business_data": {"metrics": [{"name": "Revenue", "value": 100000}]},
                 },
             )
 
@@ -124,7 +127,7 @@ class TestAIContracts(unittest.TestCase):
                 json={
                     "business_data": {
                         "response_language": "ar",
-                        "revenue": 100000,
+                        "metrics": [{"name": "Revenue", "value": 100000}],
                     },
                 },
             )
@@ -160,7 +163,7 @@ class TestAIContracts(unittest.TestCase):
             "/ai/summarize-kpis",
             json={
                 "response_language": "fr",
-                "business_data": {"revenue": 100000},
+                "business_data": {"metrics": [{"name": "Revenue", "value": 100000}]},
             },
         )
 
@@ -171,7 +174,7 @@ class TestAIContracts(unittest.TestCase):
             "/ai/summarize-kpis",
             json={
                 "response_language": "en",
-                "business_data": {"revenue": 100000},
+                "business_data": {"metrics": [{"name": "Revenue", "value": 100000}]},
                 "unknown_field": "unexpected",
             },
         )

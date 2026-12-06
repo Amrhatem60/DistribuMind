@@ -40,26 +40,30 @@ It does not:
 | POST | `/ai/summarize-kpis` | KPI summary |
 | POST | `/ai/demand-insights` | Demand insights |
 
-## Request Format
+## Request contracts
 
-```json
-{
-  "response_language": "en",
-  "business_data": {
-    "revenue": 100000,
-    "cost": 70000,
-    "profit": 30000
-  }
-}
-```
+Each route has a separate typed allowlist. Unknown fields are rejected, business payloads are limited to 100 KB, numeric values must be finite, and demand values must be non-negative. See `app/schemas/requests.py` and `API_CONTRACT.md` for the complete fields.
+
+KPI requests use `business_data.period` (optional `{ "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }`), a non-empty list of `{ "name", "value", "unit", "comparison" }` metrics, and optional limitations.
+
+Demand requests use `{ "from", "to", "coverageDays", "rows" }`. Rows include product/warehouse labels, total and average daily demand, on-hand quantity, suggested replenishment, and the `demandSource` explanation. ISSUE_OUT is explicitly a movement proxy, not actual sales.
+
+Scenario requests require a name/type, snapshot timestamp, and metric comparisons containing baseline, proposed, absolute delta, and percentage delta values. The AI does not calculate those values.
 
 Supported languages:
 
 - `en`
 - `ar`
 
-The business_data object must contain aggregated business information
-and must not contain customer personal information.
+Payloads must contain aggregated business information and must not contain customer personal information.
+
+## Internal access
+
+Set the same `AI_SERVICE_TOKEN` in Spring and this service in production/staging. Protected `/ai/*` routes require a Bearer token. Missing-token access is permitted only when `ENVIRONMENT` is `development` or `test`; health/readiness endpoints remain available for monitoring. Never put the provider key in the frontend.
+
+## Tests
+
+Install test dependency with `python -m pip install pytest`, then run `python -m pytest -q -p no:cacheprovider`. Tests mock the provider and do not make paid AI requests.
 
 ## Response Format
 

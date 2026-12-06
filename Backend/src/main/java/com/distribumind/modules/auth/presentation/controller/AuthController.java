@@ -6,6 +6,8 @@ import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/auth")
@@ -19,6 +21,19 @@ public class AuthController {
     @PostMapping("/login")
     public TokenResponse login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request);
+    }
+
+    @PostMapping("/register")
+    public TokenResponse register(@Valid @RequestBody RegisterRequest registration) {
+        return authService.register(registration);
+    }
+
+    @PostMapping(value="/profile-picture", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public UserResponse profilePicture(
+            Authentication authentication,
+            @RequestParam("file") MultipartFile file
+    ) {
+        return authService.uploadProfilePicture(authentication.getName(), file);
     }
 
     @PostMapping("/refresh")

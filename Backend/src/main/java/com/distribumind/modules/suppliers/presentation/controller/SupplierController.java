@@ -35,6 +35,7 @@ public class SupplierController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE')")
     public Page<SupplierResponse> list(@RequestParam(required = false) String q,
             @PageableDefault(size = 20, sort = "name") Pageable pageable) {
         return service.list(q, pageable);
@@ -42,24 +43,25 @@ public class SupplierController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','ADMIN')")
+    @PreAuthorize("hasRole('PURCHASING')")
     public SupplierResponse create(@Valid @RequestBody SupplierRequest r) {
         return service.create(r);
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE')")
     public SupplierResponse get(@PathVariable UUID id) {
         return service.get(id);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','ADMIN')")
+    @PreAuthorize("hasRole('PURCHASING')")
     public SupplierResponse update(@PathVariable UUID id, @Valid @RequestBody SupplierRequest r) {
         return service.update(id, r);
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','ADMIN')")
+    @PreAuthorize("hasRole('PURCHASING')")
     public SupplierResponse status(@PathVariable UUID id, @Valid @RequestBody SupplierStatusRequest r) {
         return service.setStatus(id, r.active());
     }

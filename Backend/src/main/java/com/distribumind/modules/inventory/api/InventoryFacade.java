@@ -7,4 +7,8 @@ public interface InventoryFacade {
     boolean reserveStock(UUID productId, UUID warehouseId, BigDecimal quantity);
 
     void releaseReservation(UUID productId, UUID warehouseId, BigDecimal quantity);
+
+    BigDecimal issueForFulfilment(UUID fulfilmentId, UUID productId, UUID warehouseId, BigDecimal quantity);
+
+    void restockReturn(UUID returnId, UUID productId, UUID warehouseId, BigDecimal quantity, BigDecimal originalCost);
 }

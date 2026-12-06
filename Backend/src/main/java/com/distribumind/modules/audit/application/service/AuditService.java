@@ -18,10 +18,10 @@ public class AuditService {
         this.events = events;
     }
 
-    public AuditEvent record(UUID userId, String action, String entityType,
-                             String entityId, String summary) {
-        return events.save(new AuditEvent(
-                userId, action, entityType, entityId, summary, null, null));
+    public void record(UUID userId, String action, String entityType,
+                       String entityId, String summary) {
+        events.insertEvent(UUID.randomUUID(), userId, action, entityType, entityId,
+                summary, null, null);
     }
 
     @Transactional(readOnly = true)

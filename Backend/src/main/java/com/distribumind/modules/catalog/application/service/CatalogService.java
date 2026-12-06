@@ -273,6 +273,17 @@ public class CatalogService {
         return toProduct(product);
     }
 
+    @Transactional(readOnly = true)
+    public void requireOrderQuantity(UUID id, java.math.BigDecimal quantity) {
+        Product product = products.findById(id).orElseThrow(() -> new NotFoundException("Product not found"));
+        if (!"ACTIVE".equals(product.getStatus())) {
+            throw new ConflictException("Inactive products cannot be ordered");
+        }
+        if (!product.getUnit().isAllowsDecimal() && quantity.stripTrailingZeros().scale() > 0) {
+            throw new ConflictException("A whole quantity is required for SKU " + product.getSku());
+        }
+    }
+
     public ProductResponse updateProduct(
             UUID id,
             ProductRequest request

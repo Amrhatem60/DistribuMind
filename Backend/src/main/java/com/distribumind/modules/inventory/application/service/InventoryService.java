@@ -405,6 +405,7 @@
 
 package com.distribumind.modules.inventory.application.service;
 
+import com.distribumind.modules.audit.application.service.AuditService;
 import com.distribumind.modules.auth.api.CurrentUserFacade;
 import com.distribumind.shared.exception.*;
 import com.distribumind.modules.catalog.infrastructure.persistence.repository.ProductRepository;
@@ -432,6 +433,7 @@ public class InventoryService implements InventoryFacade {
     private final WarehouseService warehouses;
     private final CurrentUserFacade currentUser;
     private final SystemSettingsService settings;
+    private final AuditService audit;
 
     public InventoryService(
             StockMovementRepository movements,
@@ -439,7 +441,8 @@ public class InventoryService implements InventoryFacade {
             ProductRepository products,
             WarehouseService warehouses,
             CurrentUserFacade currentUser,
-            SystemSettingsService settings
+            SystemSettingsService settings,
+            AuditService audit
     ) {
         this.movements = movements;
         this.balances = balances;
@@ -447,6 +450,7 @@ public class InventoryService implements InventoryFacade {
         this.warehouses = warehouses;
         this.currentUser = currentUser;
         this.settings = settings;
+        this.audit = audit;
     }
 
     public void recordGoodsReceipt(
@@ -521,6 +525,32 @@ public class InventoryService implements InventoryFacade {
         }
     }
 
+    public void dispatchTransfer(
+            UUID transferId, UUID sourceWarehouseId, UUID destinationWarehouseId, List<TransferStockLine> lines
+    ) {
+        warehouses.requireActive(sourceWarehouseId);
+        warehouses.requireActive(destinationWarehouseId);
+        for (TransferStockLine line : lines) {
+            validateQuantity(line.quantity(), requireActiveProduct(line.productId()));
+            apply(line.productId(), sourceWarehouseId, line.quantity().negate(),
+                    StockMovementType.TRANSFER_OUT, "STOCK_TRANSFER", transferId, "Stock transfer dispatched");
+        }
+    }
+
+    public void receiveTransfer(UUID transferId, UUID destinationWarehouseId, int expectedLines) {
+        warehouses.requireActive(destinationWarehouseId);
+        List<StockMovement> outgoing = movements.findByReferenceTypeAndReferenceIdAndMovementTypeOrderByProductId(
+                "STOCK_TRANSFER", transferId, StockMovementType.TRANSFER_OUT);
+        if (outgoing.size() != expectedLines) {
+            throw new ConflictException("Dispatch movements could not be reconciled with the transfer");
+        }
+        for (StockMovement movement : outgoing) {
+            apply(movement.getProductId(), destinationWarehouseId, movement.getQuantityDelta().negate(),
+                    StockMovementType.TRANSFER_IN, "STOCK_TRANSFER", transferId,
+                    "Stock transfer received", movement.getUnitCost());
+        }
+    }
+
     @Override
     public boolean reserveStock(
             UUID productId,
@@ -556,6 +586,22 @@ public class InventoryService implements InventoryFacade {
         }
     }
 
+    @Override
+    public BigDecimal issueForFulfilment(UUID fulfilmentId, UUID productId, UUID warehouseId, BigDecimal quantity) {
+        warehouses.requireActive(warehouseId);
+        validateQuantity(quantity, requireActiveProduct(productId));
+        return apply(productId, warehouseId, quantity.negate(), StockMovementType.ISSUE_OUT,
+                "SALES_FULFILMENT", fulfilmentId, "Sales order fulfilment").getUnitCost();
+    }
+
+    @Override
+    public void restockReturn(UUID returnId, UUID productId, UUID warehouseId, BigDecimal quantity, BigDecimal originalCost) {
+        warehouses.requireActive(warehouseId);
+        validateQuantity(quantity, requireActiveProduct(productId));
+        apply(productId, warehouseId, quantity, StockMovementType.RETURN_IN,
+                "CUSTOMER_RETURN", returnId, "Accepted customer return", originalCost);
+    }
+
     public StockMovementResponse adjust(AdjustmentRequest request) {
 
         warehouses.requireActive(request.warehouseId());
@@ -586,6 +632,8 @@ public class InventoryService implements InventoryFacade {
                 request.reason().trim()
         );
 
+        audit.record(currentUser.currentUserId().orElse(null), "STOCK_ADJUSTED", "STOCK_MOVEMENT",
+                movement.getId().toString(), "Stock adjustment: " + request.reason().trim());
         return response(movement);
     }
 
@@ -669,7 +717,7 @@ public class InventoryService implements InventoryFacade {
         BigDecimal unitCost = explicitUnitCost;
 
         if (delta.signum() > 0) {
-            if (type == StockMovementType.TRANSFER_IN) {
+            if (type == StockMovementType.TRANSFER_IN || type == StockMovementType.RETURN_IN) {
                 changed = balances.applyTransferIn(
                         UUID.randomUUID(), productId, warehouseId, delta,
                         explicitUnitCost

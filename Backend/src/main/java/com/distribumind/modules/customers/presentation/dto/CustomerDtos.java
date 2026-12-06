@@ -14,7 +14,7 @@ public final class CustomerDtos {
             @Size(max=30) String phone,
             @Email @Size(max=180) String email,
             @Size(max=2000) String address,
-            @NotNull @DecimalMin("0") BigDecimal creditLimit,
+            @NotNull @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal creditLimit,
             @Min(0) @Max(365) int paymentTermsDays,
             UUID salesRepId
     ) {}
@@ -23,5 +23,9 @@ public final class CustomerDtos {
             UUID id, String code, String name, String contactName, String phone,
             String email, String address, BigDecimal creditLimit, int paymentTermsDays,
             UUID salesRepId, boolean active
+    ) {}
+
+    public record CreditLimitRequest(
+            @NotNull @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal creditLimit
     ) {}
 }
