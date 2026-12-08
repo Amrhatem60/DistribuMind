@@ -48,6 +48,8 @@
 
 package com.distribumind.modules.inventory.application.service.transfer;
 
+import com.distribumind.modules.audit.application.service.AuditService;
+import com.distribumind.modules.auth.api.CurrentUserFacade;
 import java.util.HashSet;
 import java.util.Comparator;
 import java.util.List;
@@ -79,17 +81,23 @@ public class StockTransferService {
     private final WarehouseService warehouses;
     private final ProductRepository products;
     private final InventoryService inventory;
+    private final AuditService audit;
+    private final CurrentUserFacade user;
 
     public StockTransferService(
             StockTransferRepository transfers,
             WarehouseService warehouses,
             ProductRepository products,
-            InventoryService inventory
+            InventoryService inventory,
+            AuditService audit,
+            CurrentUserFacade user
     ) {
         this.transfers = transfers;
         this.warehouses = warehouses;
         this.products = products;
         this.inventory = inventory;
+        this.audit = audit;
+        this.user = user;
     }
 
     public TransferResponse create(CreateRequest request) {
@@ -195,6 +203,7 @@ public class StockTransferService {
         );
 
         transfer.markPosted();
+        record(id, "POSTED");
 
         return response(transfer);
     }
@@ -210,6 +219,7 @@ public class StockTransferService {
                 .toList();
         inventory.dispatchTransfer(id, transfer.getSourceWarehouseId(), transfer.getDestinationWarehouseId(), lines);
         transfer.markDispatched();
+        record(id, "DISPATCHED");
         return response(transfer);
     }
 
@@ -220,6 +230,7 @@ public class StockTransferService {
         }
         inventory.receiveTransfer(id, transfer.getDestinationWarehouseId(), transfer.getItems().size());
         transfer.markReceived();
+        record(id, "RECEIVED");
         return response(transfer);
     }
 
@@ -234,8 +245,14 @@ public class StockTransferService {
         }
 
         transfer.cancel();
+        record(id, "CANCELLED");
 
         return response(transfer);
+    }
+
+    private void record(UUID id, String action) {
+        audit.record(user.currentUserId().orElse(null), "STOCK_TRANSFER_" + action,
+                "STOCK_TRANSFER", id.toString(), "Warehouse transfer " + action.toLowerCase(java.util.Locale.ROOT));
     }
 
     private StockTransfer find(UUID id) {

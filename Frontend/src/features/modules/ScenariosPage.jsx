@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { apiRequest, listAllPages } from '../../services/api'
+import { MetricComparison, ResponseSource } from '../../components/WorkspacePrimitives'
 
 const models = {
   NEW_WAREHOUSE: { label: 'New warehouse', fields: [['setupCost', 'Setup cost (EGP)'],
@@ -86,6 +87,7 @@ export function ScenariosPage() {
               <button className="secondary-button" disabled={busy} onClick={() => load(selected.id, 'explain')}>
                 Explain results</button></div>}</div>
         {selected.metrics.length > 0 && <>
+          <MetricComparison items={selected.metrics}/>
           <div className="table-scroll"><table className="data-table">
             <thead><tr>{['Metric', 'Baseline', 'Proposed', 'Change', 'Change (%)'].map(label =>
               <th scope="col" key={label}>{label}</th>)}</tr></thead>
@@ -98,7 +100,7 @@ export function ScenariosPage() {
           <ul className="procurement-note">{[...selected.assumptions, ...selected.limitations].map(text => <li key={text}>{text}</li>)}</ul>
         </>}
         {notice && <p role="status" className="procurement-note">{notice}</p>}
-        {selected.aiSummary && <div className="ai-explanation"><strong>AI-generated explanation</strong><p dir="auto">{selected.aiSummary}</p></div>}
+        {selected.aiSummary && <div className="ai-explanation"><strong>Scenario explanation</strong> <ResponseSource source={selected.aiSummarySource}/><p dir="auto">{selected.aiSummary}</p></div>}
       </section>}
     </> : <p role="status">Your role does not have access to What-If scenarios.</p>}
     {creating && <ScenarioDialog onClose={() => setCreating(false)} onSaved={scenario => {

@@ -39,6 +39,11 @@ It does not:
 | POST | `/ai/explain-scenario` | Scenario explanation |
 | POST | `/ai/summarize-kpis` | KPI summary |
 | POST | `/ai/demand-insights` | Demand insights |
+| POST | `/ai/assistant` | Explain a Spring-authorized summary snapshot for the workspace assistant |
+
+See the [Windows CMD startup and Claude activation guide](../DISTRIBUMIND_AI_INTEGRATION_GUIDE.md). Leave mock mode enabled until the AI service has an authorized Anthropic key and model ID.
+
+Phase 2.1 returns a structured provenance field for chat and standalone explanations. Keep FastAPI on a private interface, require an explicit shared token outside development/test, and keep prompt and response payloads out of application logs.
 
 ## Request contracts
 

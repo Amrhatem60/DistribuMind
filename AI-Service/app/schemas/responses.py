@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from app.config import settings
 
@@ -19,6 +20,9 @@ class AIBaseResponse(BaseModel):
             "AI-generated business explanation. "
             "Must be displayed as an AI-generated explanation."
         ),
+    )
+    source: Literal["simulated", "claude", "local"] = Field(
+        default_factory=lambda: "simulated" if settings.ai_mock_mode else "claude"
     )
 
 class ScenarioExplanationResponse(AIBaseResponse):

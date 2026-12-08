@@ -11,7 +11,7 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
   const manager = roles.includes('MANAGER')
   const canWrite = !fulfilmentMode && (manager || roles.includes('SALES_REP'))
   const canFulfil = fulfilmentMode && roles.includes('WAREHOUSE')
-  const canRead = manager || roles.some(role => ['WAREHOUSE', 'FINANCE', 'DELIVERY', 'SALES_REP'].includes(role))
+  const canRead = manager || roles.some(role => ['WAREHOUSE', 'FINANCE', 'DELIVERY_COORDINATOR', 'SALES_REP'].includes(role))
   const needsCustomers = manager || roles.includes('SALES_REP') || roles.includes('FINANCE')
   const [records, setRecords] = useState(null)
   const [options, setOptions] = useState(null)

@@ -1,0 +1,125 @@
+package com.distribumind.shared.integration;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@Testcontainers(disabledWithoutDocker = true)
+class V23UpgradePostgresTest {
+    @Container static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Test
+    void preservesExistingRecordsAndBalancesThroughV24AndCurrentMigrations() {
+        flyway().target(MigrationVersion.fromVersion("23")).load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+        seed(jdbc);
+        var before = snapshot(jdbc);
+
+        flyway().target(MigrationVersion.fromVersion("24")).load().migrate();
+        assertEquals(before, snapshot(jdbc));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM assistant_conversations", Integer.class));
+
+        flyway().load().migrate();
+        assertEquals(before, snapshot(jdbc));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM roles WHERE name='DELIVERY_COORDINATOR'", Integer.class));
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT count(*) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE r.name='DELIVERY_COORDINATOR'
+                """, Integer.class));
+        assertTrue(flyway().load().validateWithResult().validationSuccessful);
+    }
+
+    private FluentConfiguration flyway() {
+        return Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                .locations("classpath:db/migration");
+    }
+
+    private Map<String, String> snapshot(JdbcTemplate jdbc) {
+        var snapshot = new LinkedHashMap<String, String>();
+        var tables = jdbc.queryForList("""
+                SELECT tablename FROM pg_tables WHERE schemaname=current_schema()
+                  AND tablename NOT IN ('flyway_schema_history','assistant_conversations','assistant_messages',
+                      'assistant_requests','assistant_usage_events','registration_rate_windows')
+                ORDER BY tablename
+                """, String.class);
+        for (String table : tables) {
+            if (!table.matches("[a-z_]+")) throw new IllegalStateException("Unexpected fixture table");
+            String predicate = table.equals("roles") ? " WHERE t.name <> 'DELIVERY_COORDINATOR'" : "";
+            String row = table.equals("scenarios") ? "(to_jsonb(t) - 'ai_summary_source')" : "to_jsonb(t)";
+            snapshot.put(table, jdbc.queryForObject(
+                    "SELECT coalesce(jsonb_agg(" + row + " ORDER BY " + row + "::text)::text,'[]') FROM " + table + " t" + predicate,
+                    String.class));
+        }
+        return snapshot;
+    }
+
+    private void seed(JdbcTemplate jdbc) {
+        UUID user = id(jdbc, "INSERT INTO users(full_name,email,password_hash) VALUES ('Fixture','migration@example.test','fixture') RETURNING id");
+        jdbc.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE name='DELIVERY'", user);
+        UUID unit = id(jdbc, "INSERT INTO units(code,name) VALUES ('U23','Fixture unit') RETURNING id");
+        UUID category = id(jdbc, "INSERT INTO categories(name) VALUES ('Fixture category') RETURNING id");
+        UUID product = id(jdbc, "INSERT INTO products(sku,name,category_id,unit_id) VALUES ('P23','Fixture product',?,?) RETURNING id", category, unit);
+        UUID warehouse = id(jdbc, """
+                INSERT INTO warehouses(id,code,name,address,created_at,updated_at)
+                VALUES (gen_random_uuid(),'W23','Fixture warehouse','Fixture address',now(),now()) RETURNING id
+                """);
+        UUID supplier = id(jdbc, "INSERT INTO suppliers(name) VALUES ('Fixture supplier') RETURNING id");
+        UUID customer = id(jdbc, "INSERT INTO customers(code,name,sales_rep_id) VALUES ('C23','Fixture customer',?) RETURNING id", user);
+        jdbc.update("""
+                INSERT INTO stock_balances(id,product_id,warehouse_id,quantity,updated_at,avg_cost,avg_cost_known,reserved_qty)
+                VALUES (gen_random_uuid(),?,?,11,now(),3.5,true,2)
+                """, product, warehouse);
+        jdbc.update("""
+                INSERT INTO stock_movements(id,product_id,warehouse_id,movement_type,quantity_delta,reference_type,reason,created_by)
+                VALUES (gen_random_uuid(),?,?,'ADJUSTMENT_IN',11,'ADJUSTMENT','Sanitized fixture',?)
+                """, product, warehouse, user);
+        UUID purchase = id(jdbc, """
+                INSERT INTO purchase_orders(po_number,supplier_id,order_date,status,subtotal)
+                VALUES ('PO23',?,DATE '2026-01-01','APPROVED',35) RETURNING id
+                """, supplier);
+        jdbc.update("""
+                INSERT INTO goods_receipts(id,receipt_number,purchase_order_id,received_date,warehouse_id,status,created_at,updated_at)
+                VALUES (gen_random_uuid(),'GR23',?,DATE '2026-01-01',?,'POSTED',now(),now())
+                """, purchase, warehouse);
+        UUID sale = id(jdbc, """
+                INSERT INTO sales_orders(order_number,customer_id,sales_rep_id,warehouse_id,order_date,status,subtotal,total_amount)
+                VALUES ('S23',?,?,?,DATE '2026-01-01','FULFILLED',75,75) RETURNING id
+                """, customer, user, warehouse);
+        UUID invoice = id(jdbc, """
+                INSERT INTO invoices(invoice_number,customer_id,sales_order_id,issue_date,due_date,status,total_amount,amount_paid)
+                VALUES ('I23',?,?,DATE '2026-01-01',DATE '2026-02-01','PARTIALLY_PAID',75,25) RETURNING id
+                """, customer, sale);
+        UUID payment = id(jdbc, """
+                INSERT INTO payments(payment_number,customer_id,payment_date,amount)
+                VALUES ('PAY23',?,DATE '2026-01-10',25) RETURNING id
+                """, customer);
+        jdbc.update("INSERT INTO payment_allocations(payment_id,invoice_id,allocated_amount) VALUES (?,?,25)", payment, invoice);
+        UUID vehicle = id(jdbc, "INSERT INTO vehicles(registration_number,capacity,capacity_unit) VALUES ('V23',250,'KG') RETURNING id");
+        UUID plan = id(jdbc, """
+                INSERT INTO delivery_plans(plan_number,planned_date,vehicle_id,driver_user_id,status)
+                VALUES ('D23',DATE '2026-01-02',?,?,'DISPATCHED') RETURNING id
+                """, vehicle, user);
+        jdbc.update("INSERT INTO delivery_stops(plan_id,sales_order_id,stop_sequence,address_snapshot) VALUES (?,?,1,'Fixture address')", plan, sale);
+        UUID scenario = id(jdbc, """
+                INSERT INTO scenarios(name,scenario_type,baseline_period,inputs_json,created_by,formula_version,status)
+                VALUES ('Fixture scenario','ADD_VEHICLES','2026-01-01/2026-01-31','{}',?,'1.0.0','RUN') RETURNING id
+                """, user);
+        jdbc.update("INSERT INTO scenario_results(scenario_id,metric_name,baseline_value,scenario_value,unit) VALUES (?,'Capacity',250,500,'kg')", scenario);
+    }
+
+    private UUID id(JdbcTemplate jdbc, String sql, Object... args) {
+        return jdbc.queryForObject(sql, UUID.class, args);
+    }
+}

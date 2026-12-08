@@ -66,8 +66,15 @@ public class PlanningService {
 
     @Transactional(readOnly = true)
     public List<DemandPlanRow> demandPlan(LocalDate from, LocalDate to, int coverageDays, UUID warehouseId) {
-        if (from == null || to == null || to.isBefore(from) || coverageDays < 1 || coverageDays > 365)
-            throw new ConflictException("Provide a valid from/to range and coverageDays between 1 and 365");
+        return demandPlan(from,to,coverageDays,warehouseId,null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DemandPlanRow> demandPlan(LocalDate from, LocalDate to, int coverageDays, UUID warehouseId, Integer limit) {
+        if (from == null || to == null || to.isBefore(from) || coverageDays < 1 || coverageDays > 365
+                || java.time.temporal.ChronoUnit.DAYS.between(from,to) > 366) {
+            throw new ConflictException("Provide a reporting period of up to 367 days and coverage days between 1 and 365");
+        }
         int days = Math.toIntExact(java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1);
         return jdbc.query("""
             WITH demand AS (
@@ -96,7 +103,7 @@ public class PlanningService {
             LEFT JOIN stock_balances b USING (product_id, warehouse_id)
             LEFT JOIN demand d ON d.product_id=pairs.product_id AND d.warehouse_id=pairs.warehouse_id
             LEFT JOIN invoiced i ON i.product_id=pairs.product_id AND i.warehouse_id=pairs.warehouse_id
-            ORDER BY p.name,w.name
+            ORDER BY p.name,w.name,p.id,w.id LIMIT ?
             """, (rs,n) -> {
                 BigDecimal total = rs.getBigDecimal("total_demand");
                 BigDecimal average = total.divide(BigDecimal.valueOf(days), 3, RoundingMode.HALF_UP);
@@ -106,6 +113,6 @@ public class PlanningService {
                     rs.getString("warehouse_name"),total,average,onHand,suggested,from,to,coverageDays,
                     "ISSUE_OUT stock movements are a demand proxy. Invoiced units are reported separately.",
                     rs.getBigDecimal("invoiced_units"));
-            }, from, to, warehouseId, warehouseId, from, to, warehouseId, warehouseId);
+            }, from, to, warehouseId, warehouseId, from, to, warehouseId, warehouseId, limit);
     }
 }

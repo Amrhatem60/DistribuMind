@@ -19,9 +19,9 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/sales-orders")
-@PreAuthorize("hasAnyRole('MANAGER','SALES_REP','WAREHOUSE','FINANCE','DELIVERY')")
+@PreAuthorize("hasAnyRole('MANAGER','SALES_REP','WAREHOUSE','FINANCE','DELIVERY_COORDINATOR')")
 public class SalesOrderController {
-    private static final Set<String> GLOBAL_READ = Set.of("ROLE_MANAGER", "ROLE_WAREHOUSE", "ROLE_FINANCE", "ROLE_DELIVERY");
+    private static final Set<String> GLOBAL_READ = Set.of("ROLE_MANAGER", "ROLE_WAREHOUSE", "ROLE_FINANCE", "ROLE_DELIVERY_COORDINATOR");
     private final SalesOrderService orders;
     private final FulfilmentService fulfilments;
 

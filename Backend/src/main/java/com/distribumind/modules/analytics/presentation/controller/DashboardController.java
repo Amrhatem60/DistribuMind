@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.distribumind.modules.analytics.application.service.DashboardService;
+import com.distribumind.modules.analytics.application.service.WorkspaceAnalytics;
 import com.distribumind.modules.analytics.presentation.dto.DashboardDtos.DashboardResponse;
 import com.distribumind.shared.integration.AiServiceClient;
 
@@ -25,10 +26,20 @@ import com.distribumind.shared.integration.AiServiceClient;
 public class DashboardController {
     private final DashboardService service;
     private final AiServiceClient aiService;
+    private final WorkspaceAnalytics analytics;
 
-    public DashboardController(DashboardService service, AiServiceClient aiService) {
+    public DashboardController(DashboardService service, AiServiceClient aiService, WorkspaceAnalytics analytics) {
         this.service = service;
         this.aiService = aiService;
+        this.analytics = analytics;
+    }
+
+    @GetMapping("/workspace")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    public WorkspaceAnalytics.Report workspace(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return analytics.report(from, to);
     }
 
     @GetMapping("/dashboard")
@@ -73,16 +84,16 @@ public class DashboardController {
         businessData.put("limitations", List.of(
                 result.limitation(),
                 "On-time delivery compares delivery date in Egypt with planned date. Gross profitability is shown separately."));
-        String explanation = aiService.summarizeKpis(businessData, "en")
+        var response = aiService.kpiResult(businessData)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "Dashboard summary is temporarily unavailable."));
-        return new ExplanationResponse(explanation);
+        return new ExplanationResponse(response.explanation(), response.source());
     }
 
     private static void addMetric(List<Map<String, Object>> metrics, String name, Number value, String unit) {
         metrics.add(Map.of("name", name, "value", value, "unit", unit));
     }
 
-    public record ExplanationResponse(String explanation) {}
+    public record ExplanationResponse(String explanation, String source) {}
 }

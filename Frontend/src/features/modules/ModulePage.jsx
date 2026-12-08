@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, X, Check, RefreshCw, Pencil, UserCheck, UserX } from 'lucide-react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { apiRequest } from '../../services/api'
+import { ResponseSource, StatStrip, WorkspaceToast } from '../../components/WorkspacePrimitives'
 import { ProcurementDialog, procurementActions } from './ProcurementDialog'
+
+const DemandComparison = lazy(() => import('../dashboard/AnalyticsCharts')
+  .then(module => ({ default: module.DemandComparison })))
 
 const descriptions={
  products:'Manage the product catalogue, units, categories and selling information.',units:'Define the base units used to count or measure stock.',categories:'Organize products into clear categories.',suppliers:'Keep supplier information and purchasing relationships organized.',customers:'Manage business customers and credit information.',warehouses:'Track warehouse locations and operational details.',
@@ -33,7 +37,7 @@ const masterActions={
  suppliers:{roles:['PURCHASING'],method:'PUT'},
  customers:{roles:['MANAGER','SALES_REP'],statusRoles:['MANAGER'],status:'query',method:'PUT',fixedCode:true},
  warehouses:{roles:['ADMIN'],status:'query',method:'PUT',fixedCode:true},
- vehicles:{roles:['DELIVERY'],status:'vehicle'},
+ vehicles:{roles:['DELIVERY_COORDINATOR'],status:'vehicle'},
  users:{roles:['ADMIN']},
 }
 
@@ -57,24 +61,38 @@ export function ModulePage({moduleKey,title}){
  const [rows,setRows]=useState([]),[total,setTotal]=useState(0),[page,setPage]=useState(0),[pages,setPages]=useState(0)
  const [search,setSearch]=useState(''),[loading,setLoading]=useState(Boolean(resource)),[error,setError]=useState(''),[modal,setModal]=useState(false),[saving,setSaving]=useState(false),[editing,setEditing]=useState(null)
  const [options,setOptions]=useState({})
- const [insight,setInsight]=useState(''),[insightLoading,setInsightLoading]=useState(false)
+ const [insight,setInsight]=useState(null),[insightLoading,setInsightLoading]=useState(false)
+ const loadSequence=useRef(0)
+ const loadRequest=useRef(null), insightRequest=useRef(null)
+ const [serverSearch,setServerSearch]=useState('')
  const [demandRange,setDemandRange]=useState(()=>{const localDate=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;const to=new Date(),from=new Date();from.setDate(to.getDate()-29);return {from:localDate(from),to:localDate(to),coverageDays:30}})
 
  async function load(){
   if(!resource)return
+  loadRequest.current?.abort()
+  const controller=new AbortController()
+  loadRequest.current=controller
+  const sequence=++loadSequence.current
   setLoading(true);setError('')
   try{
    const params=new URLSearchParams()
    if(resource.paged){params.set('page',String(page));params.set('size','20')}
-   if(resource.searchable&&search.trim())params.set('q',search.trim())
+   if(resource.searchable&&serverSearch)params.set('q',serverSearch)
    if(resource.demand){params.set('from',demandRange.from);params.set('to',demandRange.to);params.set('coverageDays',String(demandRange.coverageDays))}
-   const result=await apiRequest(`${resource.path}${params.size?`?${params}`:''}`)
+   const result=await apiRequest(`${resource.path}${params.size?`?${params}`:''}`,{signal:controller.signal})
+   if(sequence!==loadSequence.current||controller.signal.aborted)return
    const values=resource.paged?(result?.content||[]):(Array.isArray(result)?result.map(value=>typeof value==='string'?{name:value}:value):[])
    setRows(values);setTotal(resource.paged?(result?.totalElements??values.length):values.length);setPages(result?.totalPages??1)
-  }catch(cause){setError(cause instanceof Error?cause.message:'Unable to load records.')}
-  finally{setLoading(false)}
+  }catch(cause){if(sequence===loadSequence.current&&!controller.signal.aborted){setRows([]);setTotal(0);setPages(0);setError(cause instanceof Error?cause.message:'Unable to load records.')}}
+  finally{if(sequence===loadSequence.current&&!controller.signal.aborted)setLoading(false)}
  }
- useEffect(()=>{load()},[moduleKey,page,search,demandRange.from,demandRange.to,demandRange.coverageDays])
+ useEffect(()=>{
+  if(!resource?.searchable)return
+  const timer=setTimeout(()=>{setPage(0);setServerSearch(search.trim())},250)
+  return()=>clearTimeout(timer)
+ },[resource,search])
+ useEffect(()=>{load();return()=>loadRequest.current?.abort()},[moduleKey,page,serverSearch,demandRange.from,demandRange.to,demandRange.coverageDays])
+ useEffect(()=>()=>insightRequest.current?.abort(),[])
  useEffect(()=>{if(!modal)return;const onKeyDown=event=>{if(event.key==='Escape'){setModal(false);setError('')}};window.addEventListener('keydown',onKeyDown);return()=>window.removeEventListener('keydown',onKeyDown)},[modal])
  const fields=(editing?resource?.edit?.fields||resource?.create?.fields:resource?.create?.fields)||[]
  const formReady=fields.every(field=>!field.options||field.options in options)
@@ -126,11 +144,21 @@ export function ModulePage({moduleKey,title}){
  }
 
  async function explainDemand(){
-  setInsightLoading(true);setInsight('')
+  insightRequest.current?.abort()
+  const controller=new AbortController()
+  insightRequest.current=controller
+  setInsightLoading(true);setInsight(null)
   const params=new URLSearchParams({from:demandRange.from,to:demandRange.to,coverageDays:String(demandRange.coverageDays)})
-  try{const result=await apiRequest(`/inventory/demand-plan/insights?${params}`);setInsight(result.explanation||'No explanation was returned.')}
-  catch(cause){setError(cause instanceof Error?cause.message:'Demand insights are temporarily unavailable.')}
-  finally{setInsightLoading(false)}
+  try{const result=await apiRequest(`/inventory/demand-plan/insights?${params}`,{signal:controller.signal});if(!controller.signal.aborted)setInsight(result)}
+  catch(cause){if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'Demand insights are temporarily unavailable.')}
+  finally{if(!controller.signal.aborted)setInsightLoading(false)}
+ }
+
+ function updateDemandRange(field,value){
+  insightRequest.current?.abort()
+  setInsight(null)
+  setInsightLoading(false)
+  setDemandRange(old=>({...old,[field]:value}))
  }
 
  function openProcurement(action,record=null){
@@ -140,11 +168,13 @@ export function ModulePage({moduleKey,title}){
 
  return <div className="page-enter"><div className="page-heading"><div><div className="eyebrow">WORKSPACE / {title.toUpperCase()}</div><h1>{title}</h1><p>{descriptions[moduleKey]}</p></div><div className="heading-actions">{moduleKey==='products'&&<Link className="secondary-button" to="/products/units">Units</Link>}{moduleKey==='units'&&<Link className="secondary-button" to="/products">Products</Link>}{resource?.create&&canCreate&&<button className="primary-button" onClick={()=>{setEditing(null);setOptions({});setError('');setSuccess('');setModal(true)}}><Plus size={17}/> Add record</button>}{canCreateProcurement&&<button className="primary-button" onClick={()=>openProcurement({key:'create',label:createProcurementLabel})}><Plus size={17}/> {createProcurementLabel}</button>}</div></div>
  {!resource?<section className="panel module-unavailable"><h2>Backend feature not available</h2><p>This screen does not have a connected backend endpoint yet. Demo rows and local-only edits have been removed so this page cannot be mistaken for live business data.</p></section>:<>
- <div className="module-summary"><div><span className="summary-dot blue-dot"/><div><small>Server records</small><b>{total.toLocaleString()}</b></div></div><div><span className="summary-dot green-dot"/><div><small>Current page</small><b>{page+1}{pages?` / ${pages}`:''}</b></div></div><div><span className="summary-dot purple-dot"/><div><small>Source</small><b>Live API</b></div></div></div>
- {resource.demand&&<div className="panel demand-filters"><label>From<input type="date" value={demandRange.from} onChange={event=>setDemandRange(old=>({...old,from:event.target.value}))}/></label><label>To<input type="date" value={demandRange.to} onChange={event=>setDemandRange(old=>({...old,to:event.target.value}))}/></label><label>Coverage days<input type="number" min="1" max="365" value={demandRange.coverageDays} onChange={event=>setDemandRange(old=>({...old,coverageDays:event.target.value}))}/></label><button className="secondary-button" onClick={explainDemand} disabled={insightLoading||loading}>{insightLoading?'Preparing explanation…':'Explain demand plan'}</button><p>Demand uses ISSUE_OUT stock movements as a proxy for fulfilled demand. It is not confirmed sales history.</p>{insight&&<div className="ai-explanation" aria-live="polite"><b>AI-generated explanation</b><p>{insight}</p></div>}</div>}
- <section className="panel module-panel"><div className="table-toolbar"><div className="search-box"><Search size={17}/><input aria-label={`Search ${title}`} placeholder={`Search ${title.toLowerCase()}...`} value={search} onChange={event=>{setPage(0);setSearch(event.target.value)}}/></div><div className="toolbar-actions"><button className="secondary-button small-button" onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button></div></div>
+ {!loading&&!error&&<StatStrip items={moduleKey==='vehicles'?[['Registered vehicles',total],['Active',rows.filter(row=>row.active).length],['Inactive',rows.filter(row=>!row.active).length]]:[['Matching records',total.toLocaleString()],['Records shown',filtered.length],...(resource.paged&&pages>0?[['Page',`${page+1} of ${pages}`]]:[])]}/>}
+ {resource.demand&&!loading&&!error&&<Suspense fallback={<p role="status">Loading demand chart…</p>}><DemandComparison rows={filtered}/></Suspense>}
+ {moduleKey==='audit-log'&&!loading&&!error&&filtered.length>0&&<section className="panel audit-summary" aria-label="Recent activity"><h2>Recent activity</h2><ol>{filtered.slice(0,4).map(row=><li key={row.id}><span>{row.action?.replaceAll('_',' ')}</span><small>{formatValue(row.summary)}</small></li>)}</ol></section>}
+ {resource.demand&&<div className="panel demand-filters"><label>From<input type="date" value={demandRange.from} onChange={event=>updateDemandRange('from',event.target.value)}/></label><label>To<input type="date" value={demandRange.to} onChange={event=>updateDemandRange('to',event.target.value)}/></label><label>Coverage days<input type="number" min="1" max="365" value={demandRange.coverageDays} onChange={event=>updateDemandRange('coverageDays',event.target.value)}/></label><button className="secondary-button" onClick={explainDemand} disabled={insightLoading||loading}>{insightLoading?'Preparing explanation…':'Explain demand plan'}</button><p>Demand shows issue-out movements as a fulfilment proxy and invoiced units separately.</p>{insight&&<div className="ai-explanation" aria-live="polite"><b>Demand explanation</b> <ResponseSource source={insight.source}/><p>{insight.explanation}</p>{insight.truncated&&<small>The explanation uses the first 40 product and warehouse combinations. The report includes the full selection.</small>}</div>}</div>}
+ <section className="panel module-panel"><div className="table-toolbar"><div className="search-box"><Search size={17}/><input aria-label={`Search ${title}`} placeholder={`Search ${title.toLowerCase()}...`} value={search} onChange={event=>setSearch(event.target.value)}/></div><div className="toolbar-actions"><button className="secondary-button small-button" onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button></div></div>
  {error&&<div className="module-error" role="alert">{error}</div>}
- {success&&<div className="procurement-success" role="status">{success}</div>}
+ <WorkspaceToast message={success} onDismiss={()=>setSuccess('')}/>
  <div className="table-scroll"><table className="data-table"><thead><tr>{resource.columns.map(([key,label])=><th key={key} scope="col">{label.toUpperCase()}</th>)}{hasActions&&<th scope="col">ACTIONS</th>}</tr></thead><tbody>{loading?<tr><td colSpan={resource.columns.length+(hasActions?1:0)} className="empty-cell">Loading records…</td></tr>:filtered.length?filtered.map((row,index)=><tr key={row.id||`${page}-${index}`}>{resource.columns.map(([key])=>{const value=row[key];return <td key={key}>{key==='status'||key==='active'?<span className={`badge ${statusClass(value)}`}>{formatValue(value)}</span>:key==='allowsDecimal'?(value?'Yes':'No'):formatValue(value)}</td>})}{procurement&&<td><div className="toolbar-actions">{procurementActions(moduleKey,row,roles).map(action=><button type="button" className="secondary-button small-button" key={action.key} onClick={()=>openProcurement(action,row)}>{action.label}</button>)}</div></td>}{!procurement&&hasActions&&<td><div className="toolbar-actions">{canViewCredit&&<button className="secondary-button small-button" onClick={()=>setCreditCustomer(row)}>Credit status</button>}{canEdit&&<button className="icon-button" aria-label={`Edit ${row.name||row.fullName||row.registrationNumber}`} title="Edit record" disabled={saving} onClick={()=>{setEditing(row);setOptions({});setError('');setSuccess('');setModal(true)}}><Pencil size={15}/></button>}{canSetStatus&&<button className="icon-button" aria-label={`${isActive(row)?'Deactivate':'Activate'} ${row.name||row.fullName||row.registrationNumber}`} title={isActive(row)?'Deactivate record':'Activate record'} disabled={saving} onClick={()=>toggleStatus(row)}>{isActive(row)?<UserX size={15}/>:<UserCheck size={15}/>}</button>}</div></td>}</tr>):<tr><td colSpan={resource.columns.length+(hasActions?1:0)} className="empty-cell">{error?'Records could not be loaded. Check the server and try again.':'No records found.'}</td></tr>}</tbody></table></div>
  <div className="table-footer"><span>Showing <b>{filtered.length}</b> loaded records · <b>{total}</b> total</span><div><button onClick={()=>setPage(value=>Math.max(0,value-1))} disabled={!resource.paged||page<=0||loading}>Previous</button><button className="current-page" aria-current="page">{page+1}</button><button onClick={()=>setPage(value=>Math.min(pages-1,value+1))} disabled={!resource.paged||page+1>=pages||loading}>Next</button></div></div></section>
  </>}

@@ -61,7 +61,7 @@ public class BillingService implements ReturnBilling {
         if (scoped && !actor().equals(customers.getForOrdering(invoice.customerId()).salesRepId())) {
             throw new NotFoundException("Invoice not found");
         }
-        return detail(invoice);
+        return scoped ? new InvoiceDetail(invoice,billing.invoiceLines(invoice.id()),List.of()) : detail(invoice);
     }
 
     public InvoiceDetail createInvoice(InvoiceRequest request) {
@@ -234,7 +234,7 @@ public class BillingService implements ReturnBilling {
     }
 
     private InvoiceDetail detail(Invoice invoice) {
-        return new InvoiceDetail(invoice, billing.invoiceLines(invoice.id()));
+        return new InvoiceDetail(invoice, billing.invoiceLines(invoice.id()),billing.paymentHistory(invoice.id()));
     }
 
     private LocalDate businessDate() {

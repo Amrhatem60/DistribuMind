@@ -28,6 +28,9 @@ Spring Boot is the only intended caller of this service.
 | POST | `/ai/explain-scenario` | Explain scenario results |
 | POST | `/ai/summarize-kpis` | Summarize KPI results |
 | POST | `/ai/demand-insights` | Explain demand planning results |
+| POST | `/ai/assistant` | Explain reviewed ERP metric cards in the chat workspace |
+
+The assistant accepts `business_data.question` (up to 1,000 characters), an inclusive `period`, up to 12 typed `metrics`, and up to six `limitations`. It returns `explanation`, `simulated` and `source` (`simulated`, `claude`, or `local`). Missing context produces a local response without a provider call. The standalone endpoints also return `source`. Missing real-mode configuration and provider failures surface as HTTP 503 and HTTP 502, respectively. Spring retains conversation authorizations and calculates figures.
 
 ## 3. Common Request Contract
 

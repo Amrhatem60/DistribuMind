@@ -47,16 +47,19 @@ async function readResponse(response) {
   }
   if (!response.ok) {
     const message = typeof body === 'string' ? body : body?.message || body?.error || body?.errors
-    throw new Error(typeof message === 'string' ? message : `Request failed (${response.status})`)
+    const fields = body?.errors && typeof body.errors === 'object' ? body.errors : null
+    const error = new Error(typeof message === 'string' ? message : fields ? 'Review the fields below.' : `Request failed (${response.status})`)
+    if (fields) error.fields = fields
+    throw error
   }
   return body
 }
 
-export async function login(email, password) {
-  const response = await fetch(`${API_ORIGIN}/auth/login`, {
+async function startSession(action, credentials) {
+  const response = await fetch(`${API_ORIGIN}/auth/${action}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(credentials),
   })
   const session = await readResponse(response)
   if (!session?.accessToken || !session?.refreshToken || !session?.user) {
@@ -65,6 +68,9 @@ export async function login(email, password) {
   saveSession(session)
   return session.user
 }
+
+export const login = (email, password) => startSession('login', { email, password })
+export const register = credentials => startSession('register', credentials)
 
 export async function refreshSession() {
   const refreshToken = getRefreshToken()

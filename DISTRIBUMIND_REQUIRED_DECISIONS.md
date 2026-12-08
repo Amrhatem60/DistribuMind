@@ -19,4 +19,7 @@ This file records unresolved domain choices found in the official project brief,
 
 ## Independent work allowed while decisions are pending
 
+- **Delivery coordinator approved for Phase 2.1.** The new role is assigned explicitly by an administrator. Existing drivers retain only assigned plan and stop access. Existing coordinators need an intentional role assignment before using planning and fleet actions.
+- **Operational edges pending.** The ledger correction requirement supports audited, reasoned stock adjustments. A receipt-specific reversal that changes PO quantities and weighted-average history needs an approved correction policy. Separate pick/pack inventory states and replan rules for failed stops also lack a complete approved transition model. The existing issue and failed-stop workflows remain available.
+
 Read-only reporting, typed API validation, auth/session integration, fixed-role assignment, catalog and procurement screens, movement-proxy demand planning, operational dashboard counts, accessibility improvements, safe file signature/content validation, and documentation of unavailable metrics can proceed without resolving financial policy.

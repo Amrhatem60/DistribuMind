@@ -17,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1/inventory")
 public class PlanningController {
+    private static final int INSIGHT_ROW_LIMIT = 40;
     private final PlanningService service;
     private final AiServiceClient aiService;
     public PlanningController(PlanningService service, AiServiceClient aiService) {
@@ -58,8 +59,11 @@ public class PlanningController {
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam int coverageDays,
             @RequestParam(required=false) UUID warehouseId) {
-        List<DemandPlanRow> rows = service.demandPlan(from, to, coverageDays, warehouseId);
-        List<Map<String, Object>> safeRows = rows.stream().map(row -> {
+        List<DemandPlanRow> rows = service.demandPlan(from,to,coverageDays,warehouseId,INSIGHT_ROW_LIMIT+1);
+        if (rows.isEmpty()) {
+            return new ExplanationResponse("There are no issue-out or invoiced demand records for this selection.", "local", false);
+        }
+        List<Map<String, Object>> safeRows = rows.stream().limit(INSIGHT_ROW_LIMIT).map(row -> {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("productName", row.productName());
             item.put("warehouseName", row.warehouseName());
@@ -76,12 +80,12 @@ public class PlanningController {
                 "to", to.toString(),
                 "coverageDays", coverageDays,
                 "rows", safeRows);
-        String explanation = aiService.demandInsights(businessData, "en")
+        var explanation = aiService.demandResult(businessData)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "Demand insights are temporarily unavailable."));
-        return new ExplanationResponse(explanation);
+        return new ExplanationResponse(explanation.explanation(), explanation.source(), rows.size()>INSIGHT_ROW_LIMIT);
     }
 
-    public record ExplanationResponse(String explanation) {}
+    public record ExplanationResponse(String explanation, String source, boolean truncated) {}
 }
