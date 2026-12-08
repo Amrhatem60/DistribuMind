@@ -28,6 +28,7 @@ public final class ScenarioDtos {
             Map<String, Object> inputs,
             String status,
             String aiSummary,
+            String aiSummarySource,
             String formulaVersion,
             Map<String, Object> baselineSnapshot,
             List<String> assumptions,

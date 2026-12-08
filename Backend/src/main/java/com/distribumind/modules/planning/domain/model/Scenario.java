@@ -38,6 +38,8 @@ public class Scenario {
 
     @Column(name = "ai_summary", columnDefinition = "text")
     private String aiSummary;
+    @Column(name = "ai_summary_source", length = 12)
+    private String aiSummarySource;
 
     @Column(name = "created_by")
     private UUID createdBy;
@@ -83,8 +85,12 @@ public class Scenario {
         this.snapshotAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         this.status = "RUN";
         this.aiSummary = null;
+        this.aiSummarySource = null;
     }
-    public void setAiSummary(String aiSummary) { this.aiSummary = aiSummary; }
+    public void setAiSummary(String aiSummary, String source) {
+        this.aiSummary = aiSummary;
+        this.aiSummarySource = source;
+    }
     public UUID getId() { return id; }
     public String getName() { return name; }
     public String getScenarioType() { return scenarioType; }
@@ -93,6 +99,7 @@ public class Scenario {
     public Map<String, Object> getInputs() { return inputs; }
     public String getStatus() { return status; }
     public String getAiSummary() { return aiSummary; }
+    public String getAiSummarySource() { return aiSummarySource; }
     public String getFormulaVersion() { return formulaVersion; }
     public Map<String, Object> getBaselineSnapshot() { return baselineSnapshot; }
     public List<String> getAssumptions() { return assumptions; }

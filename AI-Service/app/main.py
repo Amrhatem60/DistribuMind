@@ -12,6 +12,7 @@ from app.config import settings
 from app.routers.demand import router as demand_router
 from app.routers.kpi import router as kpi_router
 from app.routers.scenario import router as scenario_router
+from app.routers.assistant import router as assistant_router
 from app.services.claude_client import claude_client
 
 
@@ -283,5 +284,8 @@ app.include_router(
     tags=["Demand"],
     dependencies=[Depends(require_internal_service_token)],
 )
+
+app.include_router(assistant_router, prefix="/ai", tags=["Assistant"],
+                   dependencies=[Depends(require_internal_service_token)])
 
 

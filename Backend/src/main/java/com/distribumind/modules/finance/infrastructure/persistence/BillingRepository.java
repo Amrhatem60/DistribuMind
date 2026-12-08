@@ -158,6 +158,16 @@ public class BillingRepository {
         return jdbc.query("SELECT * FROM payments WHERE id = ?", this::paymentRow, id).stream().findFirst();
     }
 
+    public List<PaymentHistoryEntry> paymentHistory(UUID invoiceId) {
+        return jdbc.query("""
+                SELECT p.id,p.payment_number,p.payment_date,a.allocated_amount
+                FROM payment_allocations a JOIN payments p ON p.id=a.payment_id
+                WHERE a.invoice_id=? AND p.status='RECORDED'
+                ORDER BY p.payment_date DESC,p.id LIMIT 100
+                """, (rs, row) -> new PaymentHistoryEntry(rs.getObject("id", UUID.class),rs.getString("payment_number"),
+                rs.getObject("payment_date", LocalDate.class),rs.getBigDecimal("allocated_amount")), invoiceId);
+    }
+
     public List<Payment> payments(int page, int size) {
         return jdbc.query("""
                 SELECT * FROM payments ORDER BY created_at DESC, id LIMIT ? OFFSET ?

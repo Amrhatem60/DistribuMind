@@ -1,5 +1,9 @@
 # DistribuMind
 
+Phase 2 documentation: [Windows CMD startup and Claude setup](DISTRIBUMIND_AI_INTEGRATION_GUIDE.md), [UI redesign](DISTRIBUMIND_UI_UX_REDESIGN_REPORT.md), [analytics definitions](DISTRIBUMIND_ANALYTICS_METRICS.md) and [test evidence](DISTRIBUMIND_TESTING_REPORT.md).
+
+Phase 2.1: [stabilization handover](DISTRIBUMIND_PHASE2_1_HANDOVER.md), [acceptance test matrix](DISTRIBUMIND_PHASE2_1_TEST_MATRIX.md), and [isolated verification startup](verification/phase21/README.md).
+
 **AI-Powered ERP for Small & Medium Wholesale & Distribution Businesses**
 
 This repository contains the project source code and the team's shared documentation. The original consolidated project document is preserved at [original project PDF](<docs/DistribuMind - Final Project Documentation (2).pdf.pdf>). The Markdown files under `docs/` organize its contents by topic for team reference.

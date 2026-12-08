@@ -4,38 +4,72 @@ import static com.distribumind.modules.delivery.presentation.dto.DeliveryPlanDto
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class DeliveryPlanRepository {
     private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate named;
 
-    public DeliveryPlanRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public DeliveryPlanRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+        this.named = new NamedParameterJdbcTemplate(jdbc);
+    }
 
     public void lockPlanning() {
         jdbc.execute("LOCK TABLE delivery_plans IN SHARE ROW EXCLUSIVE MODE");
     }
 
     public Optional<Plan> find(UUID id) {
-        return jdbc.query("""
-                SELECT p.*, v.registration_number, v.capacity, v.capacity_unit
-                FROM delivery_plans p LEFT JOIN vehicles v ON p.vehicle_id = v.id WHERE p.id = ?
-                """, (rs, row) -> new Plan(id, rs.getString("plan_number"), rs.getObject("planned_date", LocalDate.class),
+        return find(id, null);
+    }
+
+    public Optional<Plan> find(UUID id, UUID driverId) {
+        return jdbc.query(PLAN_SELECT + " WHERE p.id = ? AND (CAST(? AS UUID) IS NULL OR p.driver_user_id=?)",
+                (rs, row) -> mapPlan(rs), id, driverId, driverId).stream().findFirst()
+                .map(plan -> withStops(plan, stopsByPlan(List.of(id)).getOrDefault(id, List.of())));
+    }
+
+    private static final String PLAN_SELECT = """
+            SELECT p.*, v.registration_number, v.capacity, v.capacity_unit
+            FROM delivery_plans p LEFT JOIN vehicles v ON p.vehicle_id = v.id
+            """;
+
+    private Plan mapPlan(ResultSet rs) throws SQLException {
+        return new Plan(rs.getObject("id", UUID.class), rs.getString("plan_number"), rs.getObject("planned_date", LocalDate.class),
                 rs.getObject("vehicle_id", UUID.class), rs.getString("registration_number"),
                 rs.getObject("driver_user_id", UUID.class), null, rs.getString("status"), rs.getBigDecimal("capacity"),
                 rs.getString("capacity_unit"), instant(rs.getTimestamp("dispatched_at")),
-                instant(rs.getTimestamp("completed_at")), stops(id), rs.getBigDecimal("delivery_cost")), id).stream().findFirst();
+                instant(rs.getTimestamp("completed_at")), List.of(), rs.getBigDecimal("delivery_cost"));
     }
 
-    public List<UUID> planIds() {
-        return jdbc.query("SELECT id FROM delivery_plans ORDER BY planned_date DESC, created_at DESC, id",
-                (rs, row) -> rs.getObject("id", UUID.class));
+    public List<Plan> list(UUID driverId, String status, long offset, int limit) {
+        var page = jdbc.query(PLAN_SELECT + """
+                WHERE (CAST(? AS UUID) IS NULL OR p.driver_user_id=?)
+                  AND (CAST(? AS varchar) IS NULL OR p.status=?)
+                ORDER BY p.planned_date DESC, p.created_at DESC, p.id OFFSET ? LIMIT ?
+                """, (rs, row) -> mapPlan(rs), driverId, driverId, status, status, offset, limit);
+        if (page.isEmpty()) return page;
+        var stops = stopsByPlan(page.stream().map(Plan::id).toList());
+        return page.stream().map(plan -> withStops(plan, stops.getOrDefault(plan.id(), List.of()))).toList();
+    }
+
+    private Plan withStops(Plan plan, List<Stop> stops) {
+        return new Plan(plan.id(), plan.number(), plan.plannedDate(), plan.vehicleId(), plan.registration(),
+                plan.driverId(), plan.driverName(), plan.status(), plan.capacity(), plan.capacityUnit(),
+                plan.dispatchedAt(), plan.completedAt(), stops, plan.deliveryCost());
     }
 
     public boolean vehicleAlreadyPlanned(UUID vehicleId, LocalDate date, UUID except) {
@@ -98,12 +132,20 @@ public class DeliveryPlanRepository {
                 """, result, request.proofReference(), result, result, stop, plan) == 1;
     }
 
-    private List<Stop> stops(UUID plan) {
-        return jdbc.query("SELECT * FROM delivery_stops WHERE plan_id = ? ORDER BY stop_sequence",
-                (rs, row) -> new Stop(rs.getObject("id", UUID.class), rs.getObject("sales_order_id", UUID.class),
+    private Map<UUID, List<Stop>> stopsByPlan(List<UUID> plans) {
+        return named.query("SELECT * FROM delivery_stops WHERE plan_id IN (:plans) ORDER BY plan_id,stop_sequence",
+                Map.of("plans", plans), rs -> {
+            Map<UUID, List<Stop>> stops = new HashMap<>();
+            while (rs.next()) {
+                UUID plan = rs.getObject("plan_id", UUID.class);
+                stops.computeIfAbsent(plan, key -> new ArrayList<>()).add(
+                        new Stop(rs.getObject("id", UUID.class), rs.getObject("sales_order_id", UUID.class),
                         rs.getInt("stop_sequence"), rs.getString("address_snapshot"), rs.getString("status"),
                         rs.getBigDecimal("load_weight_kg"), instant(rs.getTimestamp("delivered_at")),
-                        instant(rs.getTimestamp("failed_at")), rs.getString("proof_reference")), plan);
+                        instant(rs.getTimestamp("failed_at")), rs.getString("proof_reference")));
+            }
+            return stops;
+        });
     }
 
     private Instant instant(Timestamp value) {

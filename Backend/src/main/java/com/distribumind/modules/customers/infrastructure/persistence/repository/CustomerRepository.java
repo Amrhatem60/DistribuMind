@@ -29,7 +29,7 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID> {
             from Customer customer
             where customer.salesRepId = :salesRepId
               and (
-                  :query is null
+                  coalesce(:query, '') = ''
                   or lower(customer.name) like lower(concat('%', :query, '%'))
                   or lower(customer.code) like lower(concat('%', :query, '%'))
               )

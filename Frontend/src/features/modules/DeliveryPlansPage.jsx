@@ -1,31 +1,45 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { apiRequest } from '../../services/api'
+import { ProgressLabel, RouteOverview, StatStrip, WorkflowBadge, WorkspaceToast } from '../../components/WorkspacePrimitives'
 
 const titles = { create: 'New delivery plan', assign: 'Assign plan', dispatch: 'Dispatch plan',
   complete: 'Complete plan', cancel: 'Cancel plan', stop: 'Update stop', view: 'Delivery plan' }
+const planStatuses = ['DRAFT','PLANNED','ASSIGNED','DISPATCHED','COMPLETED','CANCELLED']
+const pageSize = 50
 
 export function DeliveryPlansPage() {
   const user = useOutletContext()
   const roles = user?.roles || []
-  const coordinator = roles.includes('DELIVERY')
+  const coordinator = roles.includes('DELIVERY_COORDINATOR')
+  const driver = roles.includes('DELIVERY')
   const manager = roles.includes('MANAGER')
-  const allowed = coordinator || manager || roles.some(role => ['WAREHOUSE', 'FINANCE'].includes(role))
+  const allowed = coordinator || driver || manager || roles.some(role => ['WAREHOUSE', 'FINANCE'].includes(role))
   const [plans, setPlans] = useState(null)
   const [options, setOptions] = useState(null)
   const [selection, setSelection] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [revision, setRevision] = useState(0)
+  const [status,setStatus] = useState('')
+  const [page,setPage] = useState(0)
 
   useEffect(() => {
     if (!allowed) return
     const request = new AbortController()
-    apiRequest('/delivery-plans', { signal: request.signal })
+    const params = new URLSearchParams({page,size:pageSize})
+    if(status) params.set('status',status)
+    apiRequest(`/delivery-plans?${params}`, { signal: request.signal })
       .then(result => { if (!request.signal.aborted) setPlans(result) })
       .catch(cause => { if (!request.signal.aborted) setError(cause.message) })
     return () => request.abort()
-  }, [allowed, revision])
+  }, [allowed, revision, page, status])
+
+  function changePage(nextPage){
+    setPlans(null)
+    setError('')
+    setPage(nextPage)
+  }
 
   useEffect(() => {
     if (selection?.action !== 'create') return
@@ -55,15 +69,18 @@ export function DeliveryPlansPage() {
   return <div className="page-enter">
     <div className="page-heading"><div><h1>Delivery Plans</h1><p>Assign drivers and vehicles, then dispatch and record delivery outcomes.</p></div>
       {coordinator && <button className="primary-button" onClick={() => open('create')}>New delivery plan</button>}</div>
-    {allowed ? <section className="panel module-panel">
+    {allowed ? <>
+      {plans&&<StatStrip items={[[ 'Plans on this page',plans.length ],['In progress on this page',plans.filter(plan=>['PLANNED','ASSIGNED','DISPATCHED'].includes(plan.status)).length],['Completed on this page',plans.filter(plan=>plan.status==='COMPLETED').length],['Vehicles on active plans on this page',new Set(plans.filter(plan=>plan.vehicleId&&['PLANNED','ASSIGNED','DISPATCHED'].includes(plan.status)).map(plan=>plan.vehicleId)).size]]}/>}
+      <section className="panel module-panel">
+      <div className="table-toolbar"><label>Plan status <select value={status} onChange={event=>{setStatus(event.target.value);changePage(0)}}><option value="">All statuses</option>{planStatuses.map(value=><option key={value}>{value}</option>)}</select></label></div>
       {error && <p role="alert" className="module-error">{error}</p>}
-      {notice && <p role="status" className="procurement-success">{notice}</p>}
+      <WorkspaceToast message={notice} onDismiss={()=>setNotice('')}/>
       <div className="table-scroll"><table className="data-table">
         <thead><tr>{['Plan', 'Date', 'Vehicle', 'Driver', 'Stops', 'Status', 'Actions'].map(label =>
           <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{plans?.length ? plans.map(plan => <tr key={plan.id}>
           <td>{plan.number}</td><td>{plan.plannedDate}</td><td>{plan.registration || '—'}</td>
-          <td>{plan.driverName || '—'}</td><td>{plan.stops.length}</td><td>{plan.status}</td>
+          <td>{plan.driverName || '—'}</td><td><ProgressLabel value={plan.stops.filter(stop=>stop.status!=='PENDING').length} total={plan.stops.length}/></td><td><WorkflowBadge value={plan.status}/></td>
           <td><div className="toolbar-actions">
             <button className="secondary-button small-button" onClick={() => open('view', plan)}>View</button>
             {coordinator && plan.status === 'PLANNED' &&
@@ -76,12 +93,16 @@ export function DeliveryPlansPage() {
               <button className="secondary-button small-button" onClick={() => open('complete', plan)}>Complete</button>}
           </div></td>
         </tr>) : <tr><td colSpan={7} className="empty-cell">
-          {error ? 'Unable to load delivery plans.' : plans ? 'No delivery plans found.' : 'Loading delivery plans…'}
+          {error ? 'Unable to load delivery plans.' : plans ? (status ? 'No delivery plans match this status.' : 'No delivery plans found on this page.') : 'Loading delivery plans…'}
         </td></tr>}</tbody>
       </table></div>
-    </section> : <p role="status">Your role does not have access to delivery plans.</p>}
+      <div className="table-footer"><span>Page {page+1}</span><div>
+        <button onClick={()=>changePage(page-1)} disabled={page===0||(!plans&&!error)}>Previous</button>
+        <button onClick={()=>changePage(page+1)} disabled={plans?.length!==pageSize}>Next</button>
+      </div></div>
+    </section></> : <p role="status">Your role does not have access to delivery plans.</p>}
     {selection && <PlanDialog {...selection} options={options} optionsError={error} manager={manager}
-      assignedDriver={coordinator && selection.plan?.driverId === user.id}
+      assignedDriver={driver && selection.plan?.driverId === user.id}
       openStop={stop => open('stop', selection.plan, stop)} onClose={() => setSelection(null)} onSaved={plan => {
         setSelection(null)
         setNotice(`${plan.number} · ${plan.status.toLowerCase()}`)
@@ -165,12 +186,7 @@ function PlanDialog({ action, plan, stop, options, optionsError, manager, assign
           </div>
         </li>)}</ol>
       </>}
-      {viewing && <ol className="procurement-items">{plan.stops.map(item => <li key={item.id}>
-        <strong>{item.sequence}. {item.address || 'Address unavailable'}</strong>
-        <span>{item.status} · {item.loadKg == null ? 'Load unknown' : `${item.loadKg} kg`}{item.proofReference && ` · ${item.proofReference}`}</span>
-        {assignedDriver && plan.status === 'DISPATCHED' && item.status === 'PENDING' &&
-          <button type="button" className="secondary-button" onClick={() => openStop(item)}>Update stop</button>}
-      </li>)}</ol>}
+      {viewing && <RouteOverview plan={plan} canUpdate={assignedDriver} onUpdate={openStop}/>}
       {action === 'dispatch' && manager && <div className="modal-fields">
         <label>Capacity override reason<input name="overrideReason" maxLength={1000} /></label>
       </div>}

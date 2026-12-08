@@ -11,10 +11,16 @@ import com.distribumind.shared.integration.AiServiceClient;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
@@ -26,14 +32,16 @@ public class ScenarioService {
     private final ScenarioCalculator calculator;
     private final ScenarioResultRepository results;
     private final AiServiceClient ai;
+    private final TransactionTemplate transactions;
 
     public ScenarioService(ScenarioRepository scenarios, CurrentUserFacade currentUser, ScenarioCalculator calculator,
-                           ScenarioResultRepository results, AiServiceClient ai) {
+                           ScenarioResultRepository results, AiServiceClient ai, PlatformTransactionManager manager) {
         this.scenarios = scenarios;
         this.currentUser = currentUser;
         this.calculator = calculator;
         this.results = results;
         this.ai = ai;
+        this.transactions = new TransactionTemplate(manager);
     }
 
     public ScenarioResponse create(ScenarioRequest request) {
@@ -61,6 +69,13 @@ public class ScenarioService {
         return response(find(id));
     }
 
+    @Transactional(readOnly = true)
+    public Optional<ScenarioResponse> latestCalculatedForCurrentUser() {
+        return currentUser.currentUserId()
+                .flatMap(scenarios::findFirstByCreatedByAndFormulaVersionIsNotNullOrderBySnapshotAtDescIdAsc)
+                .map(this::response);
+    }
+
     public ScenarioResponse run(UUID id) {
         Scenario scenario = scenarios.lock(id).orElseThrow(() -> new NotFoundException("Scenario not found"));
         if (scenario.getFormulaVersion() != null) return response(scenario);
@@ -74,22 +89,28 @@ public class ScenarioService {
         return response(scenario);
     }
 
+    @Transactional(propagation = Propagation.NEVER)
     public ScenarioResponse explain(UUID id, ScenarioExplainRequest request) {
-        Scenario scenario = find(id);
-        List<Metric> metrics = results.list(id);
-        if (scenario.getFormulaVersion() == null || metrics.isEmpty()) {
+        ScenarioResponse saved = transactions.execute(status -> response(find(id)));
+        if (saved.formulaVersion() == null || saved.metrics().isEmpty()) {
             throw new ConflictException("Calculate and save scenario results before requesting an explanation");
         }
-        String type = scenario.getScenarioType();
+        String type = saved.scenarioType();
         var payload = Map.of(
                 "scenarioName", type.replace('_', ' ').toLowerCase(Locale.ROOT),
                 "scenarioType", type,
-                "snapshotAt", scenario.getSnapshotAt().toString(),
-                "metrics", metrics,
-                "assumptions", scenario.getAssumptions(),
-                "limitations", scenario.getLimitations());
-        ai.explainScenario(payload, request == null ? "en" : request.responseLanguage()).ifPresent(scenario::setAiSummary);
-        return response(scenario);
+                "snapshotAt", saved.snapshotAt().toString(),
+                "metrics", saved.metrics(),
+                "assumptions", saved.assumptions(),
+                "limitations", saved.limitations());
+        var reply = ai.scenarioResult(payload, request == null ? "en" : request.responseLanguage())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "Scenario explanation is temporarily unavailable."));
+        return transactions.execute(status -> {
+            Scenario scenario = scenarios.lock(id).orElseThrow(() -> new NotFoundException("Scenario not found"));
+            scenario.setAiSummary(reply.explanation(), reply.source());
+            return response(scenario);
+        });
     }
 
     private Scenario find(UUID id) {
@@ -107,6 +128,7 @@ public class ScenarioService {
                 scenario.getInputs(),
                 scenario.getStatus(),
                 scenario.getFormulaVersion() == null ? null : scenario.getAiSummary(),
+                scenario.getFormulaVersion() == null ? null : scenario.getAiSummarySource(),
                 scenario.getFormulaVersion(),
                 scenario.getBaselineSnapshot(),
                 scenario.getAssumptions(),

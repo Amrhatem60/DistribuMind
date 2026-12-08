@@ -24,16 +24,16 @@ public class VehicleController {
     public VehicleController(VehicleService service) { this.service = service; }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY')")
+    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY_COORDINATOR')")
     public List<VehicleResponse> list() { return service.list(); }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('DELIVERY')")
+    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
     public VehicleResponse create(@Valid @RequestBody VehicleRequest request) { return service.create(request); }
 
     @PatchMapping("/{id}")
-    @PreAuthorize("hasRole('DELIVERY')")
+    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
     public VehicleResponse update(@PathVariable UUID id, @Valid @RequestBody VehicleRequest request) {
         return service.update(id, request);
     }

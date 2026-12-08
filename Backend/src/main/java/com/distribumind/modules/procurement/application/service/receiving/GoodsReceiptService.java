@@ -1,4 +1,6 @@
 package com.distribumind.modules.procurement.application.service.receiving;
+import com.distribumind.modules.audit.application.service.AuditService;
+import com.distribumind.modules.auth.api.CurrentUserFacade;
 import com.distribumind.shared.exception.ConflictException;import com.distribumind.shared.exception.NotFoundException;
 import com.distribumind.modules.procurement.domain.model.*;import com.distribumind.modules.procurement.infrastructure.persistence.repository.PurchaseOrderRepository;
 import com.distribumind.modules.procurement.presentation.dto.receiving.GoodsReceiptRequests.*;import com.distribumind.modules.procurement.presentation.dto.receiving.GoodsReceiptResponses.*;import com.distribumind.modules.procurement.domain.model.receiving.*;import com.distribumind.modules.procurement.infrastructure.persistence.repository.receiving.GoodsReceiptRepository;import com.distribumind.modules.warehouses.application.service.WarehouseService;import com.distribumind.modules.inventory.application.service.InventoryService;
@@ -6,7 +8,12 @@ import org.springframework.stereotype.Service;import org.springframework.transac
 @Service @Transactional
 public class GoodsReceiptService {
  private final GoodsReceiptRepository receipts;private final PurchaseOrderRepository orders;private final WarehouseService warehouses;private final InventoryService inventory;
- public GoodsReceiptService(GoodsReceiptRepository receipts,PurchaseOrderRepository orders,WarehouseService warehouses,InventoryService inventory){this.receipts=receipts;this.orders=orders;this.warehouses=warehouses;this.inventory=inventory;}
+ private final AuditService audit;
+ private final CurrentUserFacade user;
+ public GoodsReceiptService(GoodsReceiptRepository receipts,PurchaseOrderRepository orders,WarehouseService warehouses,
+                            InventoryService inventory,AuditService audit,CurrentUserFacade user){
+  this.receipts=receipts;this.orders=orders;this.warehouses=warehouses;this.inventory=inventory;this.audit=audit;this.user=user;
+ }
  public GoodsReceiptResponse create(GoodsReceiptRequest request) {
   PurchaseOrder po = orders.findDetailedByIdForUpdate(request.purchaseOrderId())
           .orElseThrow(() -> new NotFoundException("Purchase order not found"));
@@ -53,6 +60,8 @@ public class GoodsReceiptService {
   boolean fullyReceived = po.getItems().stream().allMatch(item ->
           receipts.sumReceivedForOrderItem(item.getId()).compareTo(item.getQuantity()) >= 0);
   po.setStatus(fullyReceived ? PurchaseOrderStatus.RECEIVED : PurchaseOrderStatus.PARTIALLY_RECEIVED);
+  audit.record(user.currentUserId().orElse(null),"GOODS_RECEIPT_POSTED","GOODS_RECEIPT",
+          id.toString(),"Posted " + receipt.getReceiptNumber() + " against " + po.getPoNumber());
   return response(receipt);
  }
  private void requireReceivable(PurchaseOrder po) {

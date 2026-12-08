@@ -1,5 +1,7 @@
 # DistribuMind Project Handover
 
+For the newer stabilization changes and verification, see the [Phase 2.1 handover](DISTRIBUMIND_PHASE2_1_HANDOVER.md). The results here are historical.
+
 **Updated:** 2026-12-07 (project/client date)  
 **Purpose:** Resume implementation in another Codex account without repeating verified work or discarding existing changes.  
 **Current state:** All 22 modules have an implemented slice. No ERP module is fully signed off against every documented requirement. The latest implementation checkpoint supersedes historical test and startup notes below.

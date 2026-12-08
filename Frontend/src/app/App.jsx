@@ -1,6 +1,7 @@
 ﻿import { useEffect } from 'react'
-import { Navigate, Route, Routes, useNavigate, useOutletContext } from 'react-router-dom'
-import Login from '../features/auth/Login'
+import { Navigate, Route, Routes, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
+import { AccountForm, Welcome } from '../features/auth/PublicPages'
+import AssistantPage from '../features/assistant/AssistantPage'
 import Dashboard from '../features/dashboard/Dashboard'
 import { homeForRoles, Shell } from './Shell'
 import { ModulePage } from '../features/modules/ModulePage'
@@ -30,6 +31,7 @@ function Home() {
 
 export default function App() {
   const navigate = useNavigate()
+  const location = useLocation()
   useEffect(() => {
     const onExpired = () => navigate('/login', { replace: true })
     window.addEventListener('distribumind:session-expired', onExpired)
@@ -37,9 +39,12 @@ export default function App() {
   }, [navigate])
 
   return <Routes>
-    <Route path="/login" element={isLoggedIn() ? <Navigate to="/" replace /> : <Login />} />
-    <Route path="/" element={isLoggedIn() ? <Shell /> : <Navigate to="/login" replace />}>
+    <Route path="/welcome" element={isLoggedIn() ? <Navigate to="/" replace /> : <Welcome />} />
+    <Route path="/login" element={isLoggedIn() ? <Navigate to="/" replace /> : <AccountForm key="login" />} />
+    <Route path="/register" element={isLoggedIn() ? <Navigate to="/" replace /> : <AccountForm key="register" creating />} />
+    <Route path="/" element={isLoggedIn() ? <Shell /> : location.pathname === '/' ? <Welcome/> : <Navigate to="/login" replace />}>
       <Route index element={<Home />} />
+      <Route path="assistant" element={<AssistantPage/>} />
       <Route path="inventory" element={<InventoryPage />} />
       <Route path="products/units" element={<ModulePage key="units" moduleKey="units" title="Units" />} />
       <Route path="price-lists" element={<PricingPage />} />

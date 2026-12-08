@@ -6,6 +6,17 @@
 
 ## Current continuation checkpoint
 
+Phase 2.1 changes and current test evidence are recorded in the [stabilization handover](DISTRIBUMIND_PHASE2_1_HANDOVER.md) and [Phase 2.1 progress](DISTRIBUMIND_PHASE2_1_PROGRESS.md). The results below predate those changes.
+
+### Phase 2 redesign and assistant
+
+- Implemented the public welcome and Spring-backed registration, app shell refresh, role-aware navigation, shared visual components, lazy-loaded dashboard charts and delivery stop schematic. Added demand comparison and saved What-If comparison presentation.
+- Added owner-scoped conversation persistence in Flyway V24, workspace analytics and the Spring-to-FastAPI assistant bridge. Configured mock and real Claude modes using service environment variables.
+- Phase 2 verification passed frontend lint, 3 Node tests and the production build, 30 Maven tests with zero skipped, and 40 Python tests. Chrome covered all 22 module routes, registration, chart date filtering, delivery detail, chat ownership, scenario and demand context and a FastAPI outage using disposable databases.
+- Fixed PostgreSQL type inference on the default Sales Rep customer list. Spring now preserves permission-denied responses for authenticated sessions.
+- See the [redesign report](DISTRIBUMIND_UI_UX_REDESIGN_REPORT.md) for screen status, the [testing report](DISTRIBUMIND_TESTING_REPORT.md) for current verification and the [Windows CMD guide](DISTRIBUMIND_AI_INTEGRATION_GUIDE.md) for local startup.
+- Live Claude remains pending an authorized key and model. Geocoded routing and exhaustive workflow and accessibility sign-off remain open. The inherited checkpoints below continue to track the broader ERP scope.
+
 - The [handover matrix](DISTRIBUMIND_HANDOVER.md) maps all 22 ERP modules. Each module now has an implemented slice. No module has been signed off against every documented requirement. Dashboard is additional.
 - Procurement and inventory support browser-driven purchase-order draft creation/editing, submission, approval, receipt posting, stock adjustments and dispatch/receive transfers. V14 backfills accepted receipt quantities and order receiving states. V15 uses the existing transfer timestamps and adds the in-transit state. The project PostgreSQL volume remains untouched.
 - Master-data screens expose edits and role-gated status controls for products, categories, suppliers, customers, warehouses and vehicles. Chrome verified a product edit. Other status, role and reference-data cases need dedicated browser checks.

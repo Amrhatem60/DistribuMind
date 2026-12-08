@@ -1,8 +1,10 @@
 package com.distribumind.modules.auth.presentation.controller;
 
 import com.distribumind.modules.auth.application.service.AuthService;
+import com.distribumind.modules.auth.application.service.RegistrationThrottle;
 import com.distribumind.modules.auth.presentation.dto.AuthDtos.*;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -13,9 +15,11 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/auth")
 public class AuthController {
     private final AuthService authService;
+    private final RegistrationThrottle registrationThrottle;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, RegistrationThrottle registrationThrottle) {
         this.authService = authService;
+        this.registrationThrottle = registrationThrottle;
     }
 
     @PostMapping("/login")
@@ -24,7 +28,8 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public TokenResponse register(@Valid @RequestBody RegisterRequest registration) {
+    public TokenResponse register(@Valid @RequestBody RegisterRequest registration, HttpServletRequest request) {
+        registrationThrottle.check(request.getRemoteAddr());
         return authService.register(registration);
     }
 

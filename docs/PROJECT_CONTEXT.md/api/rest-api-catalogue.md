@@ -95,7 +95,7 @@ The catalogue above is the approved target contract, not a claim that every list
 - `GET /api/v1/roles` — fixed role listing (ADMIN only); dynamic role/permission CRUD is not implemented.
 - Authenticated notification list/read endpoints under `/api/v1/notifications` are owner-scoped.
 
-Vehicle registry currently implements `GET /api/v1/vehicles` (MANAGER/DELIVERY), `POST /api/v1/vehicles` and `PATCH /api/v1/vehicles/{id}` (DELIVERY). Create/update writes audit events and duplicate registration numbers return HTTP 409. Assignment, delivery plans and stop completion remain unimplemented.
+Vehicle registry implements `GET /api/v1/vehicles` (Manager and Delivery Coordinator), `POST /api/v1/vehicles` and `PATCH /api/v1/vehicles/{id}` (Delivery Coordinator). Create/update writes audit events and duplicate registration numbers return HTTP 409.
 
 Purchase-order drafts use `PUT /api/v1/purchase-orders/{id}` for editing. Receipt lines carry `receivedQuantity` and optional `acceptedQuantity`, which defaults to the received quantity. Posting updates order status to `PARTIALLY_RECEIVED` or `RECEIVED` based on physical receipts and posts only accepted stock. A manager can close the remaining quantity of a partly received order via the existing cancel action. The order is recorded as `CLOSED`.
 
@@ -112,5 +112,14 @@ Sales orders expose list, draft create/edit, confirm and cancel. Confirmation ca
 Invoices are drafted from posted fulfilments and then issued or voided. `POST /payments` requires a UUID `Idempotency-Key` and explicitly allocates the full payment across the customer's invoices in one transaction. Partial payment of an invoice is supported.
 
 Delivery plans provide driver options, route creation, assignment, dispatch, stop updates, cancellation and completion under `/delivery-plans`. Returns provide eligible invoice lines, request, inspection, approval and receiving under `/returns`. Profitability reporting is available at `/analytics/profitability`.
+
+## Phase 2.1 contracts
+
+- `GET /api/v1/delivery-plans?page=0&size=50&status=DISPATCHED` returns a bounded page array. Size is capped at 100. Drivers receive assigned plans only. Direct access to another driver's record returns 404. Coordinator can create, assign, dispatch, cancel and complete. Managers retain dispatch and overload-control authority.
+- `GET /api/v1/analytics/workspace?from=YYYY-MM-DD&to=YYYY-MM-DD` returns period series and current snapshots. `detailed` includes customer and supplier rankings, receipt value, stock and transfer activity, invoice composition and delivery outcomes. Workspace access is Admin/Manager.
+- `GET/POST /api/v1/assistant/conversations`, `GET/PATCH/DELETE /api/v1/assistant/conversations/{id}` and `POST /api/v1/assistant/conversations/{id}/messages` are owner-scoped. Send `{"requestId":"<UUID>","text":"..." }` and reuse the request ID for a transport replay. Retry a saved failure with `POST /api/v1/assistant/conversations/{id}/messages/{requestId}/retry`. A duplicate with different text returns HTTP 409. HTTP 429 provides `Retry-After`. Replies include provenance, request identifier and lifecycle state where available.
+- Standalone KPI and demand responses include `source`. Saved scenario responses include `aiSummarySource`. Demand insight returns `truncated` when only the first 40 product–warehouse pairs were sent to the AI service.
+- Invoice detail provides recent recorded allocation entries to Manager and Finance. Assigned Sales Reps retain invoice balance access without payment-history entries.
+- Registration limits valid submissions by network peer. HTTP 429 provides `Retry-After`. Server-controlled Sales Rep assignment is unchanged.
 
 The AI service routes are protected by a service Bearer token outside development/test. Their payloads are feature-specific and strict; see `AI-Service/API_CONTRACT.md`. No endpoint should be considered end-to-end verified based on compilation alone.

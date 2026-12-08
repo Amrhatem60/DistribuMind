@@ -12,24 +12,26 @@ Requirements: Java 17+, Maven 3.9+, Docker Desktop for local PostgreSQL and Test
 
 1. Copy `.env.example` to `.env` and configure local values. Never commit secrets.
 2. Start PostgreSQL with `docker compose up -d`.
-3. From this directory, start the API with `mvn spring-boot:run '-Dspring-boot.run.arguments=--spring.config.import=optional:file:.env[.properties]'`. Match `DB_URL` to the port in `POSTGRES_PORT`.
+3. From this directory, run `mvn spring-boot:run "-Dspring-boot.run.arguments=--spring.config.import=optional:file:.env[.properties]"` in Windows CMD. Match `DB_URL` to the port in `POSTGRES_PORT`.
 4. Run unit and integration tests with `mvn test`.
 
 Swagger UI is available at `http://localhost:8080/swagger-ui.html` when the API runs.
 
 ## Database and migrations
 
-Flyway migrations V1–V23 are under `src/main/resources/db/migration`. Hibernate uses `ddl-auto=validate`. V14 preserves existing receipts and derives purchase-order receiving status. V15 permits in-transit stock transfers. V16–V23 add price provenance, fulfilment/invoice allocation metadata, delivery events, return links, scenario snapshots, credit-note dates and reorder targets.
+Flyway migrations V1–V28 are under `src/main/resources/db/migration`. Hibernate uses `ddl-auto=validate`. V24 adds assistant conversations and messages. V25 adds idempotent requests and quota events. V26 adds an unassigned delivery coordinator role. V27 adds registration rate windows. V28 records explanation provenance.
+
+The populated V23 upgrade rehearsal compares pre-existing rows through V24 and the current migrations using Testcontainers. Project data is outside the rehearsal. See the [isolated browser suite and CMD startup](../verification/phase21/README.md).
 
 ## AI integration
 
-Spring calls FastAPI; the browser does not call the AI service. Configure the same random `AI_SERVICE_TOKEN` for Spring and FastAPI in non-development environments. The AI service accepts only typed allowlisted payloads and explains backend-supplied values; it does not calculate business outcomes.
+Spring calls FastAPI with typed, bounded context and the shared `AI_SERVICE_TOKEN`. ADMIN and MANAGER can use `/api/v1/assistant/conversations` and `/api/v1/analytics/workspace`. See the [local startup and Claude setup](../DISTRIBUMIND_AI_INTEGRATION_GUIDE.md).
 
 ## Implemented vehicle endpoints
 
-- `GET /api/v1/vehicles` is available to MANAGER and DELIVERY roles.
-- `POST /api/v1/vehicles` and `PATCH /api/v1/vehicles/{id}` are available to DELIVERY and persist audit events.
-- This is a basic vehicle registry. Delivery assignment, planning and stop completion are not implemented. Duplicate registration numbers return HTTP 409.
+- `GET /api/v1/vehicles` is available to Manager and Delivery Coordinator.
+- `POST /api/v1/vehicles` and `PATCH /api/v1/vehicles/{id}` require Delivery Coordinator and persist audit events.
+- Delivery plans reference the vehicle registry and track planned stops through completion. Duplicate registration numbers return HTTP 409.
 
 ## Verification limitations
 

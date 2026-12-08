@@ -54,7 +54,27 @@ public class AiServiceClient {
         return post("/ai/demand-insights", businessData, responseLanguage);
     }
 
+    public Optional<AiExplanationResponse> assistant(Object businessData) {
+        return request("/ai/assistant", businessData, "en");
+    }
+
+    public Optional<AiExplanationResponse> kpiResult(Object businessData) {
+        return request("/ai/summarize-kpis", businessData, "en");
+    }
+
+    public Optional<AiExplanationResponse> demandResult(Object businessData) {
+        return request("/ai/demand-insights", businessData, "en");
+    }
+
+    public Optional<AiExplanationResponse> scenarioResult(Object businessData, String language) {
+        return request("/ai/explain-scenario", businessData, language);
+    }
+
     private Optional<String> post(String path, Object businessData, String responseLanguage) {
+        return request(path, businessData, responseLanguage).map(AiExplanationResponse::explanation);
+    }
+
+    private Optional<AiExplanationResponse> request(String path, Object businessData, String responseLanguage) {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("response_language",
                 responseLanguage == null || responseLanguage.isBlank() ? "en" : responseLanguage);
@@ -78,10 +98,9 @@ public class AiServiceClient {
                 log.warn("AI service {} returned an empty explanation", path);
                 return Optional.empty();
             }
-            return Optional.of(response.explanation());
+            return Optional.of(response);
         } catch (HttpStatusCodeException e) {
-            log.warn("AI service {} rejected a request with HTTP {}: {}", path,
-                    e.getStatusCode().value(), e.getResponseBodyAsString());
+            log.warn("AI service {} rejected a request with HTTP {}", path, e.getStatusCode().value());
             return Optional.empty();
         } catch (JsonProcessingException e) {
             log.warn("AI service {} request could not be serialized", path);
@@ -92,5 +111,13 @@ public class AiServiceClient {
         }
     }
 
-    public record AiExplanationResponse(String explanation) {}
+    public record AiExplanationResponse(String explanation, boolean simulated, String source) {
+        public AiExplanationResponse {
+            source = "local".equals(source) || "claude".equals(source) || "simulated".equals(source)
+                    ? source : simulated ? "simulated" : "unknown";
+        }
+
+        public AiExplanationResponse(String explanation, boolean simulated) { this(explanation, simulated, null); }
+        public AiExplanationResponse(String explanation) { this(explanation, false, null); }
+    }
 }

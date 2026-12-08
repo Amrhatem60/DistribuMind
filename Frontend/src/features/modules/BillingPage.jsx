@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { apiRequest, listAllPages } from '../../services/api'
+import { WorkspaceToast } from '../../components/WorkspacePrimitives'
 
 const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EGP' })
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date())
@@ -58,7 +59,7 @@ export function BillingPage({ mode }) {
     </div>
     {canRead ? <section className="panel module-panel">
       {error && <p role="alert" className="module-error">{error}</p>}
-      {notice && <p role="status" className="procurement-success">{notice}</p>}
+      <WorkspaceToast message={notice} onDismiss={()=>setNotice('')}/>
       <div className="table-scroll"><table className="data-table">
         <thead><tr>{(payments ? ['Payment', 'Customer', 'Payment date', 'Amount', 'Method', 'Actions']
           : ['Invoice', 'Customer', 'Due date', 'Total', 'Outstanding', 'Status', 'Actions']).map(label =>
@@ -220,6 +221,13 @@ function BillingDialog({ action, row, detail, customers, payments, onClose, onSa
         <li key={allocation.invoiceId}><span>{allocation.invoiceId} · {currency.format(allocation.amount)}</span></li>) : detail.items.map((item, index) =>
         <li key={item.fulfilmentItemId || index}><strong>{item.quantity} × {currency.format(item.unitPrice)}</strong>
           <span>Discount {currency.format(item.discount)} · Net {currency.format(item.total)}</span></li>)}</ul>}
+      {viewing&&!payments&&detail.paymentHistory?.length>0&&<section aria-label="Recent payment allocations">
+        <h3>Recent payment allocations</h3>
+        <ol className="procurement-items">{detail.paymentHistory.map(entry=><li key={entry.id}>
+          <strong>{entry.number}</strong><time dateTime={entry.date}>{entry.date}</time>
+          <span>{currency.format(entry.allocatedAmount)}</span>
+        </li>)}</ol>
+      </section>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="modal-actions">
         <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Close</button>

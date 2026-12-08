@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import AsyncMock, patch
+from app.config import settings
 from fastapi.testclient import TestClient
 from app.main import app
 from app.services.claude_client import claude_client
@@ -50,7 +51,7 @@ class TestAIContracts(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(
                     response.json(),
-                    {"explanation": "Test explanation"},
+                    {"explanation": "Test explanation", "source": "simulated" if settings.ai_mock_mode else "claude"},
                 )
 
                 mocked_generate.assert_awaited_once()

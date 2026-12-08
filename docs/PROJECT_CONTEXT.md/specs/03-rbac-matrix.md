@@ -1,7 +1,7 @@
 # 03 · RBAC Matrix
 
 **Status:** Proposed. Based on PRD 5.3, the API catalogue (section 09) and BR-25, 27, 36, 59. Team to confirm cells marked ❓.
-**Roles (fixed in code, no permissions table):** `ADMIN`, `MANAGER`, `PURCHASING`, `WAREHOUSE`, `SALES_REP`, `FINANCE`, `DELIVERY`.
+**Roles (fixed endpoint policies):** `ADMIN`, `MANAGER`, `PURCHASING`, `WAREHOUSE`, `SALES_REP`, `FINANCE`, `DELIVERY` (driver), `DELIVERY_COORDINATOR`.
 A user can have several roles (`user_roles`). Permissions are the **union**.
 
 **Legend:** `R` read · `C` create · `U` update · `X` run an action (state transition) · `–` no access · `own` = only records assigned to the user (record scope)
@@ -32,7 +32,7 @@ A user can have several roles (`user_roles`). Permissions are the **union**.
 | Invoices | – | R | – | – | R own | CRU, **X issue**, X void | – |
 | Payments & allocations | – | R | – | – | – | CRU, **X allocate** | – |
 | Vehicles | – | R | – | R | – | – | CRU |
-| Delivery plans & stops | – | R | – | R | R own | R | CRU, X assign, X dispatch, X complete |
+| Delivery plans & stops | – | R, X dispatch | – | R | – | R | R assigned plan, X assigned stop outcome |
 | Returns | – | R | – | C, X inspect, X receive | R own ❓ (request?) | X approve | – |
 | Demand plans | – | CRX | CRX | – | – | – | – |
 | Analytics / dashboard | R | R | – | R (stock part) ❓ | – | R | – |
@@ -46,8 +46,10 @@ A user can have several roles (`user_roles`). Permissions are the **union**.
 |---|---|
 | `SALES_REP` sees/edits only customers where `customers.sales_rep_id = currentUser.id` | `CustomerFacade.isAssignedTo()` used by `RecordScopeChecker` |
 | `SALES_REP` sees only orders, invoices, deliveries and returns of **their** customers | repository queries add `AND customer.sales_rep_id = :userId` |
-| `DELIVERY` sees only delivery plans where `driver_user_id = currentUser.id` **or** has the coordinator role ❓ (decide: is the driver a separate login?) | `DeliveryService` |
+| `DELIVERY` sees only delivery plans where `driver_user_id = currentUser.id` and can update only assigned stops. An explicitly assigned `DELIVERY_COORDINATOR` can read plans, plan/assign/dispatch/cancel/complete them, and manage vehicles. The backend applies scope before filters and pagination. | `DeliveryPlanController`, `DeliveryPlanService`, `DeliveryPlanRepository`, `VehicleController` |
 | Users see only their own notifications | `NotificationService` |
+
+V26 registers the coordinator role without assigning it to any account. Admins retain the existing audited role-management process. Coordinator order/fulfilment reads support planning. Drivers use assigned stops for the information they need. Warehouse and Finance retain existing plan read access. Admin and Manager can access workspace analytics and their own assistant conversations. Manager-only assistant scenario context uses the caller’s latest calculated model. The standalone scenario workspace retains manager-wide visibility.
 | `MANAGER`, `ADMIN`, `FINANCE` see all records (within their module access) | no filter |
 
 Scope is applied **in the query** (not after loading), so lists and pagination stay correct.

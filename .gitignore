@@ -60,3 +60,6 @@ dist-phase*/
 
 # Local IDE settings
 .vscode/
+Frontend/.vite/
+/artifacts/
+/-files --*

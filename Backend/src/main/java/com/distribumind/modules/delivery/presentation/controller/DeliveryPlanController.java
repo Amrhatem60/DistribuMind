@@ -4,8 +4,11 @@ import static com.distribumind.modules.delivery.presentation.dto.DeliveryPlanDto
 
 import com.distribumind.modules.delivery.application.service.DeliveryPlanService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.util.List;
 import java.util.UUID;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -13,33 +16,39 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/delivery-plans")
-@PreAuthorize("hasAnyRole('MANAGER','DELIVERY','WAREHOUSE','FINANCE')")
+@PreAuthorize("hasAnyRole('MANAGER','DELIVERY','DELIVERY_COORDINATOR','WAREHOUSE','FINANCE')")
 public class DeliveryPlanController {
+    private static final Set<String> GENERAL_READ = Set.of(
+            "ROLE_MANAGER", "ROLE_DELIVERY_COORDINATOR", "ROLE_WAREHOUSE", "ROLE_FINANCE");
     private final DeliveryPlanService service;
 
     public DeliveryPlanController(DeliveryPlanService service) { this.service = service; }
 
     @GetMapping
-    public List<Plan> list() { return service.list(); }
+    public List<Plan> list(Authentication auth, @RequestParam(defaultValue = "0") @Min(0) int page,
+                           @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size,
+                           @RequestParam(required = false) String status) {
+        return service.list(assignedOnly(auth), status, page, size);
+    }
 
     @GetMapping("/{id}")
-    public Plan get(@PathVariable UUID id) { return service.get(id); }
+    public Plan get(@PathVariable UUID id, Authentication auth) { return service.get(id, assignedOnly(auth)); }
 
     @GetMapping("/drivers")
-    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY')")
+    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY_COORDINATOR')")
     public List<Driver> drivers() { return service.drivers(); }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('DELIVERY')")
+    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
     public Plan create(@Valid @RequestBody PlanRequest request) { return service.create(request); }
 
     @PostMapping("/{id}/assign")
-    @PreAuthorize("hasRole('DELIVERY')")
+    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
     public Plan assign(@PathVariable UUID id) { return service.assign(id); }
 
     @PostMapping("/{id}/dispatch")
-    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY')")
+    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY_COORDINATOR')")
     public Plan dispatch(@PathVariable UUID id, @Valid @RequestBody(required = false) DispatchRequest request,
                          Authentication authentication) {
         return service.dispatch(id, request, authentication.getAuthorities().stream()
@@ -53,12 +62,16 @@ public class DeliveryPlanController {
     }
 
     @PostMapping("/{id}/complete")
-    @PreAuthorize("hasRole('DELIVERY')")
+    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
     public Plan complete(@PathVariable UUID id, @Valid @RequestBody(required = false) CompletionRequest request) {
         return service.complete(id, request);
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasRole('DELIVERY')")
+    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
     public Plan cancel(@PathVariable UUID id) { return service.cancel(id); }
+
+    private boolean assignedOnly(Authentication auth) {
+        return auth.getAuthorities().stream().noneMatch(authority -> GENERAL_READ.contains(authority.getAuthority()));
+    }
 }

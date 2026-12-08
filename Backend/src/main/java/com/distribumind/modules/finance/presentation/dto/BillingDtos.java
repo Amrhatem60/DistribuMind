@@ -25,7 +25,9 @@ public final class BillingDtos {
     public record InvoiceLine(UUID fulfilmentItemId, UUID productId, BigDecimal quantity, BigDecimal unitPrice,
                               BigDecimal discount, BigDecimal total) {}
 
-    public record InvoiceDetail(Invoice invoice, List<InvoiceLine> items) {}
+    public record InvoiceDetail(Invoice invoice, List<InvoiceLine> items, List<PaymentHistoryEntry> paymentHistory) {}
+
+    public record PaymentHistoryEntry(UUID id, String number, LocalDate date, BigDecimal allocatedAmount) {}
 
     public enum PaymentMethod { CASH, TRANSFER, CHEQUE }
 

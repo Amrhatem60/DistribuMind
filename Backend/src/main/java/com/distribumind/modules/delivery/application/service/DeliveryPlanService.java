@@ -57,14 +57,17 @@ public class DeliveryPlanService {
     }
 
     @Transactional(readOnly = true)
-    public List<Plan> list() {
+    public List<Plan> list(boolean assignedOnly, String status, int page, int size) {
         var driversById = drivers();
-        return plans.planIds().stream().map(id -> withDriver(find(id), driversById)).toList();
+        return plans.list(assignedOnly ? actor() : null, status, (long) page * size, size)
+                .stream().map(plan -> withDriver(plan, driversById)).toList();
     }
 
     @Transactional(readOnly = true)
-    public Plan get(UUID id) {
-        return withDriver(find(id), drivers());
+    public Plan get(UUID id, boolean assignedOnly) {
+        var plan = plans.find(id, assignedOnly ? actor() : null)
+                .orElseThrow(() -> new NotFoundException("Delivery plan not found"));
+        return withDriver(plan, drivers());
     }
 
     public Plan create(PlanRequest request) {
@@ -91,7 +94,7 @@ public class DeliveryPlanService {
             plans.addStop(id, orderId, sequence++, address, orderWeight(orderId));
         }
         record(id, "DELIVERY_PLANNED", "Delivery plan " + number + " created");
-        return get(id);
+        return get(id, false);
     }
 
     public Plan assign(UUID id) {
@@ -138,7 +141,7 @@ public class DeliveryPlanService {
         if (!plans.finishStop(id, stopId, request)) throw new ConflictException("Only pending stops can be updated");
         audit.record(actor(), "DELIVERY_STOP_" + request.result().name(), "DELIVERY_STOP", stopId.toString(),
                 "Stop in delivery plan " + plan.number() + " updated");
-        return get(id);
+        return get(id, true);
     }
 
     public Plan complete(UUID id, CompletionRequest request) {
@@ -190,7 +193,7 @@ public class DeliveryPlanService {
     private Plan advance(Plan plan, String status) {
         plans.transition(plan.id(), status);
         record(plan.id(), "DELIVERY_" + status, "Delivery plan " + plan.number() + " changed status");
-        return get(plan.id());
+        return get(plan.id(), false);
     }
 
     private Plan find(UUID id) {
