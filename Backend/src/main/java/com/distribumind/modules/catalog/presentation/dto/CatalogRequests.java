@@ -83,7 +83,8 @@ public final class CatalogRequests {
 
             @DecimalMin("0.0")
             @Digits(integer = 9, fraction = 3)
-            BigDecimal volume
+            BigDecimal volume,
+            Boolean dispatchDimensionsVerified
 
     ) {
     }

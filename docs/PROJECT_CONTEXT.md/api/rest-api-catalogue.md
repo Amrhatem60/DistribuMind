@@ -123,3 +123,19 @@ Delivery plans provide driver options, route creation, assignment, dispatch, sto
 - Registration limits valid submissions by network peer. HTTP 429 provides `Retry-After`. Server-controlled Sales Rep assignment is unchanged.
 
 The AI service routes are protected by a service Bearer token outside development/test. Their payloads are feature-specific and strict; see `AI-Service/API_CONTRACT.md`. No endpoint should be considered end-to-end verified based on compilation alone.
+
+
+## Phase 3.0-A runtime contract
+
+The Phase 3.0-A authorization matrix maps each resource to its persisted authority and verification. Browser controls mirror server decisions. A detail or command outside record scope returns 404 and collection scope is applied before counting or paging. Functional-role denials return 403. Invalid workflow state and stale reviews return 409.
+
+- Warehouse setup uses PUT /warehouses/{id}/primary-manager, POST /warehouses/{id}/assignments, POST /warehouses/{id}/assignments/{assignmentId}/revoke, and PUT /warehouses/{id}/operational-status. GET /warehouses/{id}/assignments returns history to Admin. Primary replacement includes expectedAssignmentId. All changes require a reason. GET /warehouses/assigned supports scoped selectors. GET /warehouses/operational-options returns minimal identifiers and labels to eligible workflows.
+- Purchasing POSTs /purchase-orders/{id}/receiving-plans with expectedRevision, optional defaultWarehouseId, a reason and explicit lineId, warehouseId and quantity allocations. A line without explicit rows uses the default for the outstanding quantity. Original plan approval accompanies commercial PO approval. Existing open POs require independent review through POST /purchase-orders/{id}/receiving-plans/{revisionId}/approve. GET /purchase-orders/{id}/receiving-balances returns authorized remaining allocations. Receipt draft/post requires assigned operational Warehouse authority and an active allocation.
+- POST /inventory/adjustments creates a pending review ID. GET /inventory/adjustments returns visible pending requests and canApprove. POST /inventory/adjustments/{id}/approve posts once through the independent primary at the site. Stock transfers return allowedActions. Dispatch and receipt are separate. Direct transfer post is held.
+- Sales-only inventory balance requests require both productId and an operational warehouseId and return the product, site and available quantity. The order workflow derives promise warnings from its own lines. Inventory movement sorting uses createdAt (or another supported entity field) and a stable ID fallback.
+- Assistant history requires current account and context entitlement. Scope applies to planning and operational reports before provider submission. Requests for unauthorized warehouse data produce empty authorized collections or an authorization response as appropriate.
+
+
+### V33 delivery safety contract
+
+Vehicle records accept optional volumeCapacityM3. Existing records can still be read without it. Dispatch requires it and a positive kg capacity. Product catalog records expose dispatchDimensionsVerified. Catalog edits must expressly confirm positive kg and m3 per base unit for dispatch use. POST /delivery-plans/{id}/dispatch requires a scoped coordinator and uses the actual posted fulfilment, locked measurements and current vehicle capacity. Legacy override fields have no effect. Missing verification or an exceeded limit returns 409.

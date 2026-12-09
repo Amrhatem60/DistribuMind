@@ -1,7 +1,12 @@
 package com.distribumind.modules.inventory;
+import com.distribumind.shared.integration.WarehouseFixture;
 
 import com.distribumind.modules.audit.application.service.AuditService;
 import com.distribumind.modules.auth.application.service.CurrentUserService;
+import com.distribumind.modules.inventory.application.service.AdjustmentReviewService;
+import com.distribumind.modules.inventory.presentation.dto.InventoryDtos.AdjustmentDirection;
+import com.distribumind.modules.inventory.presentation.dto.InventoryDtos.AdjustmentRequest;
+import com.distribumind.shared.exception.NotFoundException;
 import com.distribumind.modules.inventory.application.service.InventoryService;
 import com.distribumind.modules.inventory.application.service.transfer.StockTransferService;
 import com.distribumind.modules.inventory.presentation.dto.transfer.StockTransferDtos.CreateRequest;
@@ -43,8 +48,12 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.flyway.enabled=true"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({
+@Import({com.distribumind.modules.warehouses.application.service.WarehouseAccess.class,
+        com.distribumind.shared.approval.IndependentApproval.class,
+        com.fasterxml.jackson.databind.ObjectMapper.class,
+
         InventoryService.class,
+        AdjustmentReviewService.class,
         AuditService.class,
         StockTransferService.class,
         SalesOrderReservationService.class,
@@ -71,6 +80,9 @@ class InventoryPostgresIntegrationTest {
 
     @Autowired
     private InventoryService inventory;
+
+    @Autowired
+    private AdjustmentReviewService adjustmentReviews;
 
     @Autowired
     private StockTransferService transfers;
@@ -277,9 +289,27 @@ class InventoryPostgresIntegrationTest {
     void stagedTransferMovesOnlyOneWarehouseAtEachStepAndRejectsRetries() {
         Fixture fixture = fixture(new BigDecimal("5.000"), new BigDecimal("12.0000"), true);
         UUID destination = createWarehouse();
+        String staff="staff@transfer.test", manager="manager@transfer.test";
+        var member=WarehouseFixture.account(jdbc,staff,"WAREHOUSE");
+        var supervisor=WarehouseFixture.account(jdbc,manager,"WAREHOUSE");
+        WarehouseFixture.term(jdbc,fixture.warehouseId(),supervisor,true);
+        WarehouseFixture.term(jdbc,destination,supervisor,true);
+        WarehouseFixture.term(jdbc,fixture.warehouseId(),member,false);
+        WarehouseFixture.login(staff,"WAREHOUSE");
         UUID transferId = transfers.create(new CreateRequest(fixture.warehouseId(), destination,
                 List.of(new ItemRequest(fixture.productId(), new BigDecimal("2.000"))), null)).id();
 
+        assertTrue(transfers.get(transferId).allowedActions().isEmpty());
+        assertThrows(NotFoundException.class, () -> transfers.dispatch(transferId));
+        assertThrows(ConflictException.class, () -> transfers.post(transferId));
+        String peer = "peer@transfer.test";
+        WarehouseFixture.account(jdbc, peer, "WAREHOUSE", "FINANCE");
+        WarehouseFixture.login(peer, "WAREHOUSE", "FINANCE");
+        assertTrue(transfers.list().isEmpty());
+        assertThrows(NotFoundException.class, () -> transfers.get(transferId));
+
+        WarehouseFixture.login(manager,"WAREHOUSE");
+        assertEquals(List.of("dispatch","cancel"), transfers.get(transferId).allowedActions());
         assertThrows(ConflictException.class, () -> transfers.receive(transferId));
         assertEquals("IN_TRANSIT", transfers.dispatch(transferId).status());
         assertBalance(fixture, "3.000", "0.000", "3.000");
@@ -291,6 +321,63 @@ class InventoryPostgresIntegrationTest {
         assertEquals(new BigDecimal("2.000"), inventory.balances(fixture.productId(), destination).get(0).quantity());
         assertThrows(ConflictException.class, () -> transfers.receive(transferId));
         assertBalance(fixture, "3.000", "0.000", "3.000");
+    }
+
+    @Test
+    void adjustmentReviewRequiresAnIndependentPrimaryAndCanExecuteOnlyOnce() throws Exception {
+        var fixture = fixture(new BigDecimal("5.000"), BigDecimal.ZERO, false);
+        String requester = "requester@adjustment.test";
+        String primary = "primary@adjustment.test";
+        UUID member = WarehouseFixture.account(jdbc, requester, "WAREHOUSE");
+        UUID supervisor = WarehouseFixture.account(jdbc, primary, "WAREHOUSE");
+        WarehouseFixture.term(jdbc, fixture.warehouseId(), supervisor, true);
+        WarehouseFixture.term(jdbc, fixture.warehouseId(), member, false);
+        var material = new AdjustmentRequest(fixture.productId(), fixture.warehouseId(), BigDecimal.ONE,
+                AdjustmentDirection.IN, "Count reconciliation");
+
+        WarehouseFixture.login(primary, "WAREHOUSE");
+        UUID self = adjustmentReviews.request(material);
+        assertThrows(ConflictException.class, () -> adjustmentReviews.approve(self));
+
+        WarehouseFixture.login(requester, "WAREHOUSE");
+        UUID request = adjustmentReviews.request(material);
+        var pending = adjustmentReviews.pending().stream().filter(row -> row.id().equals(request)).findFirst().orElseThrow();
+        assertFalse(pending.canApprove());
+        assertThrows(NotFoundException.class, () -> adjustmentReviews.approve(request));
+
+        WarehouseFixture.login(primary, "WAREHOUSE");
+        assertTrue(adjustmentReviews.pending().stream().anyMatch(row -> row.id().equals(request) && row.canApprove()));
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Boolean> approve = () -> {
+                WarehouseFixture.login(primary, "WAREHOUSE");
+                try {
+                    start.await(5, TimeUnit.SECONDS);
+                    adjustmentReviews.approve(request);
+                    return true;
+                } catch (ConflictException conflict) {
+                    return false;
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            };
+            var first = pool.submit(approve);
+            var second = pool.submit(approve);
+            assertNotEquals(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+        assertBalance(fixture, "6.000", "0.000", "6.000");
+        assertThrows(ConflictException.class, () -> adjustmentReviews.approve(request));
+
+        WarehouseFixture.login(requester, "WAREHOUSE");
+        UUID stale = adjustmentReviews.request(material);
+        jdbc.update("UPDATE stock_balances SET quantity=quantity+1 WHERE product_id=? AND warehouse_id=?",
+                fixture.productId(), fixture.warehouseId());
+        WarehouseFixture.login(primary, "WAREHOUSE");
+        assertThrows(ConflictException.class, () -> adjustmentReviews.approve(stale));
+        assertBalance(fixture, "7.000", "0.000", "7.000");
     }
 
     @Test
@@ -334,7 +421,7 @@ class InventoryPostgresIntegrationTest {
     }
 
     private void assertBalance(Fixture fixture, String quantity, String reserved, String available) {
-        var row = balances.findBalances(fixture.warehouseId(), fixture.productId()).get(0);
+        var row = balances.findBalances(fixture.warehouseId(), fixture.productId(), null, true).get(0);
         assertEquals(new BigDecimal(quantity), row.getQuantity());
         assertEquals(new BigDecimal(reserved), row.getReservedQuantity());
         assertEquals(new BigDecimal(available), row.getAvailableQuantity());

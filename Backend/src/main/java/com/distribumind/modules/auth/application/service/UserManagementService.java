@@ -53,7 +53,11 @@ public class UserManagementService {
     }
 
     public UserAdminResponse update(UUID id, UpdateUserRequest request) {
-        User user = find(id);
+        User user = lock(id);
+        Set<Role> updatedRoles = resolveRoles(request.roles());
+        if (updatedRoles.stream().noneMatch(role -> role.getName().equals("WAREHOUSE"))) {
+            requireNoCurrentPrimary(id);
+        }
         String email = request.email().trim().toLowerCase();
         users.findByEmailIgnoreCase(email).ifPresent(existing -> {
             if (!existing.getId().equals(id)) {
@@ -62,12 +66,15 @@ public class UserManagementService {
         });
         user.setFullName(request.fullName().trim());
         user.setEmail(email);
-        user.setRoles(resolveRoles(request.roles()));
+        user.setRoles(updatedRoles);
         return response(user);
     }
 
     public UserAdminResponse setStatus(UUID id, SetUserStatusRequest request) {
-        User user = find(id);
+        User user = lock(id);
+        if (!request.active()) {
+            requireNoCurrentPrimary(id);
+        }
         user.setActive(request.active());
         if (!request.active()) {
             refreshTokens.revokeAllActiveByUserId(id, Instant.now());
@@ -93,6 +100,16 @@ public class UserManagementService {
                     .orElseThrow(() -> new NotFoundException("Role not found: " + normalized)));
         }
         return resolved;
+    }
+
+    private User lock(UUID id) {
+        return users.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("User not found"));
+    }
+
+    private void requireNoCurrentPrimary(UUID id) {
+        if (users.hasCurrentPrimaryWarehouse(id)) {
+            throw new ConflictException("Reassign or revoke primary warehouse management before removing eligibility");
+        }
     }
 
     private User find(UUID id) {

@@ -25,7 +25,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
@@ -71,7 +70,7 @@ public class AssistantService {
 
     @Transactional(readOnly = true)
     public List<Conversation> list() {
-        return jdbc.query("SELECT * FROM assistant_conversations WHERE owner_id=? ORDER BY updated_at DESC,id LIMIT 100",
+        return jdbc.query("SELECT * FROM assistant_conversations WHERE owner_id=? AND " + VISIBLE + " ORDER BY updated_at DESC,id LIMIT 100",
                 CONVERSATION, owner());
     }
 
@@ -141,7 +140,16 @@ public class AssistantService {
         if (claim != null) {
             try {
                 LocalDate to = LocalDate.now(ZoneId.of("Africa/Cairo"));
-                var context = context(claim.question(), to.withDayOfMonth(1), to);
+                boolean privileged = claim.question().toLowerCase(Locale.ROOT).matches("(?s).*(scenario|what[ -]if|demand).*")
+                        && currentManager(owner);
+                if (privileged) transactions.executeWithoutResult(status -> {
+                    lockOwner(owner);
+                    owned(conversationId,owner);
+                    jdbc.update("UPDATE assistant_conversations SET manager_required=true WHERE id=?",conversationId);
+                });
+                owned(conversationId,owner);
+                var context = context(claim.question(), to.withDayOfMonth(1), to, privileged);
+                owned(conversationId,owner);
                 var reply = ai.assistant(Map.of("question", claim.question(), "metrics", context.metrics(),
                         "period", Map.of("from", context.from().toString(), "to", context.to().toString()),
                         "limitations", context.limitations()));
@@ -208,6 +216,7 @@ public class AssistantService {
     private void finish(UUID id, UUID owner, UUID requestId, int attempt,
                         AiServiceClient.AiExplanationResponse reply, List<Metric> metrics) {
         lockOwner(owner);
+        if (reply != null) owned(id,owner);
         int current = jdbc.queryForObject("""
                 SELECT count(*) FROM assistant_requests r JOIN assistant_conversations c ON c.id=r.conversation_id
                 WHERE c.id=? AND c.owner_id=? AND r.request_id=? AND r.state='PROCESSING' AND r.attempt=?
@@ -222,11 +231,8 @@ public class AssistantService {
     private record Claim(String question, int attempt) {}
     private record PreviousRequest(String state, int attempt, String question, boolean expired) {}
 
-    private QuestionContext context(String question, LocalDate from, LocalDate to) {
+    private QuestionContext context(String question, LocalDate from, LocalDate to, boolean manager) {
         String normalized = question.toLowerCase(Locale.ROOT);
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        boolean manager = authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(role -> role.getAuthority().equals("ROLE_MANAGER"));
         if (normalized.matches("(?s).*(scenario|what[ -]if).*")) {
             if (manager) {
                 var latest = scenarios.latestCalculatedForCurrentUser();
@@ -292,8 +298,21 @@ public class AssistantService {
         return length <= 72 ? flat : flat.substring(0,flat.offsetByCodePoints(0,69)).stripTrailing() + "…";
     }
 
+    private static final String VISIBLE = """
+            EXISTS (SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles role ON role.id=ur.role_id
+                    WHERE u.id=assistant_conversations.owner_id AND u.is_active
+                    AND (role.name='MANAGER' OR (role.name='ADMIN' AND NOT manager_required)))
+            """;
+
+    private boolean currentManager(UUID owner) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+                WHERE u.id=? AND u.is_active AND r.name='MANAGER')
+                """,Boolean.class,owner));
+    }
+
     private Conversation owned(UUID id, UUID owner) {
-        return jdbc.query("SELECT * FROM assistant_conversations WHERE id=? AND owner_id=?", CONVERSATION, id, owner)
+        return jdbc.query("SELECT * FROM assistant_conversations WHERE id=? AND owner_id=? AND " + VISIBLE, CONVERSATION, id, owner)
                 .stream().findFirst().orElseThrow(() -> new NotFoundException("Conversation not found"));
     }
 

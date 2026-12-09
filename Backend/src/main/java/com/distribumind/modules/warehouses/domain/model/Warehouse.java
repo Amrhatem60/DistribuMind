@@ -21,6 +21,8 @@ public class Warehouse {
     private String description;
     @Column(nullable = false)
     private boolean active = true;
+    @Column(name = "operational_active", nullable = false)
+    private boolean operationalActive;
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
@@ -35,7 +37,11 @@ public class Warehouse {
     public void update(String name, String address, String city, String description) {
         this.name = name; this.address = address; this.city = city; this.description = description;
     }
-    public void setActive(boolean active) { this.active = active; }
+    public void setActive(boolean active) {
+        this.active = active;
+        if (!active) operationalActive = false;
+    }
+    public boolean isOperationalActive() { return operationalActive; }
     public UUID getId() { return id; } public String getCode() { return code; }
     public String getName() { return name; } public String getAddress() { return address; }
     public String getCity() { return city; } public String getDescription() { return description; }

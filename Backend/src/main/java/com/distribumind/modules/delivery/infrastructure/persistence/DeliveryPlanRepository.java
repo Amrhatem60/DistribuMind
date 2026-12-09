@@ -32,13 +32,17 @@ public class DeliveryPlanRepository {
         jdbc.execute("LOCK TABLE delivery_plans IN SHARE ROW EXCLUSIVE MODE");
     }
 
-    public Optional<Plan> find(UUID id) {
-        return find(id, null);
-    }
+    private static final String PLAN_SCOPE = """
+            (? OR (? AND p.driver_user_id=?) OR (?
+              AND EXISTS (SELECT 1 FROM delivery_stops s WHERE s.plan_id=p.id)
+              AND NOT EXISTS (SELECT 1 FROM delivery_stops s JOIN sales_orders o ON o.id=s.sales_order_id
+                WHERE s.plan_id=p.id AND NOT EXISTS (SELECT 1 FROM current_warehouse_assignments a
+                    WHERE a.user_id=? AND a.warehouse_id=o.warehouse_id))))
+            """;
 
-    public Optional<Plan> find(UUID id, UUID driverId) {
-        return jdbc.query(PLAN_SELECT + " WHERE p.id = ? AND (CAST(? AS UUID) IS NULL OR p.driver_user_id=?)",
-                (rs, row) -> mapPlan(rs), id, driverId, driverId).stream().findFirst()
+    public Optional<Plan> find(UUID id, UUID actor, boolean enterprise, boolean driver, boolean siteRead) {
+        return jdbc.query(PLAN_SELECT + " WHERE p.id=? AND " + PLAN_SCOPE,
+                (rs,row)->mapPlan(rs),id,enterprise,driver,actor,siteRead,actor).stream().findFirst()
                 .map(plan -> withStops(plan, stopsByPlan(List.of(id)).getOrDefault(id, List.of())));
     }
 
@@ -55,12 +59,12 @@ public class DeliveryPlanRepository {
                 instant(rs.getTimestamp("completed_at")), List.of(), rs.getBigDecimal("delivery_cost"));
     }
 
-    public List<Plan> list(UUID driverId, String status, long offset, int limit) {
-        var page = jdbc.query(PLAN_SELECT + """
-                WHERE (CAST(? AS UUID) IS NULL OR p.driver_user_id=?)
+    public List<Plan> list(UUID actor, boolean enterprise,boolean driver,boolean siteRead,String status, long offset, int limit) {
+        var page = jdbc.query(PLAN_SELECT + " WHERE " + PLAN_SCOPE + """
+
                   AND (CAST(? AS varchar) IS NULL OR p.status=?)
                 ORDER BY p.planned_date DESC, p.created_at DESC, p.id OFFSET ? LIMIT ?
-                """, (rs, row) -> mapPlan(rs), driverId, driverId, status, status, offset, limit);
+                """, (rs, row) -> mapPlan(rs), enterprise,driver,actor,siteRead,actor,status,status,offset,limit);
         if (page.isEmpty()) return page;
         var stops = stopsByPlan(page.stream().map(Plan::id).toList());
         return page.stream().map(plan -> withStops(plan, stops.getOrDefault(plan.id(), List.of()))).toList();
@@ -105,8 +109,29 @@ public class DeliveryPlanRepository {
                 (rs, row) -> rs.getObject("id", UUID.class), id).isEmpty();
     }
 
-    public void updateLoad(UUID stop, BigDecimal load) {
-        jdbc.update("UPDATE delivery_stops SET load_weight_kg = ? WHERE id = ?", load, stop);
+    public BigDecimal vehicleVolumeCapacity(UUID vehicleId) {
+        return jdbc.queryForObject("SELECT volume_capacity_m3 FROM vehicles WHERE id=?", BigDecimal.class, vehicleId);
+    }
+
+    public record LoadDimensions(String sku, BigDecimal weightKg, BigDecimal volumeM3, boolean verified) {}
+
+    public Map<UUID, LoadDimensions> lockLoadDimensions(List<UUID> products) {
+        return named.query("""
+                SELECT id,sku,weight,volume,dispatch_dimensions_verified FROM products
+                WHERE id IN (:ids) ORDER BY id FOR SHARE
+                """, Map.of("ids", products), rs -> {
+            var measurements = new HashMap<UUID, LoadDimensions>();
+            while (rs.next()) {
+                measurements.put(rs.getObject("id", UUID.class), new LoadDimensions(rs.getString("sku"),
+                        rs.getBigDecimal("weight"), rs.getBigDecimal("volume"),
+                        rs.getBoolean("dispatch_dimensions_verified")));
+            }
+            return measurements;
+        });
+    }
+
+    public void updateLoad(UUID stop, BigDecimal weight, BigDecimal volume) {
+        jdbc.update("UPDATE delivery_stops SET load_weight_kg=?,load_volume_m3=? WHERE id=?", weight, volume, stop);
     }
 
     public void transition(UUID id, String status) {

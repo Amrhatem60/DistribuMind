@@ -68,6 +68,9 @@ public class Product {
     @Column(precision = 12, scale = 3)
     private BigDecimal volume;
 
+    @Column(nullable = false)
+    private boolean dispatchDimensionsVerified;
+
     protected Product() {
     }
 
@@ -168,6 +171,18 @@ public class Product {
 
     public String getStatus() {
         return status;
+    }
+
+    public void verifyDispatchDimensions(boolean verified) {
+        if (verified && (weight == null || weight.signum() <= 0 || volume == null || volume.signum() <= 0)) {
+            throw new com.distribumind.shared.exception.ConflictException(
+                    "Enter positive verified weight in kg and volume in m3 per base unit");
+        }
+        dispatchDimensionsVerified = verified;
+    }
+
+    public boolean isDispatchDimensionsVerified() {
+        return dispatchDimensionsVerified;
     }
 
     public BigDecimal getWeight() {

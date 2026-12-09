@@ -7,7 +7,7 @@ import java.util.UUID;
 public interface ReturnBilling {
     InvoicedSale lockIssuedSale(UUID invoiceId);
     InvoicedSale issuedSale(UUID invoiceId);
-    List<InvoiceReference> issuedSales(int page, int size);
+    List<InvoiceReference> issuedSales(UUID actor,int page, int size);
 
     void creditReturn(UUID invoiceId, UUID returnId, BigDecimal amount);
 

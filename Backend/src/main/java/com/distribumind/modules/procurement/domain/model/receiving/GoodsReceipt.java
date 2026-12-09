@@ -20,6 +20,9 @@ public class GoodsReceipt {
  @Column(name="created_at",nullable=false,updatable=false) private Instant createdAt;
  @Column(name="updated_at",nullable=false) private Instant updatedAt;
  @OneToMany(mappedBy="goodsReceipt",cascade=CascadeType.ALL,orphanRemoval=true) private List<GoodsReceiptItem> items=new ArrayList<>();
+ @Column(name="receiving_plan_id") private UUID receivingPlanId;
+ public UUID getReceivingPlanId(){return receivingPlanId;}
+ public void bindPlan(UUID planId){receivingPlanId=planId;}
  protected GoodsReceipt() {}
  public GoodsReceipt(String number, PurchaseOrder po, LocalDate date, UUID warehouseId, String notes){this.receiptNumber=number;this.purchaseOrder=po;this.receivedDate=date;this.warehouseId=warehouseId;this.notes=notes;}
  @PrePersist void create(){createdAt=Instant.now();updatedAt=createdAt;} @PreUpdate void update(){updatedAt=Instant.now();}

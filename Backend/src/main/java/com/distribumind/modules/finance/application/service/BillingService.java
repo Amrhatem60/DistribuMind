@@ -164,8 +164,8 @@ public class BillingService implements ReturnBilling {
 
     @Override
     @Transactional(readOnly = true)
-    public List<InvoiceReference> issuedSales(int page, int size) {
-        return billing.issuedSales(page, size);
+    public List<InvoiceReference> issuedSales(UUID actor,int page, int size) {
+        return billing.issuedSales(actor,page,size);
     }
 
     private InvoicedSale issuedSale(Invoice invoice) {

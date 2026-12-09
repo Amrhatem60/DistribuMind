@@ -38,7 +38,7 @@
 //   transfer.markPosted(); return response(transfer);
 //  }
 //  public TransferResponse cancel(UUID id){StockTransfer transfer=find(id);if(transfer.getStatus()!=StockTransferStatus.DRAFT)throw new ConflictException("Only draft transfers can be cancelled");transfer.cancel();return response(transfer);}
-//  private StockTransfer find(UUID id){return transfers.findById(id).orElseThrow(()->new NotFoundException("Stock transfer not found"));}
+//  private StockTransfer find(UUID id){return transfers.findById(id).orElseThrow(()->WarehouseAccess.missing());}
 //  private TransferResponse response(StockTransfer t){return new TransferResponse(t.getId(),t.getSourceWarehouseId(),t.getDestinationWarehouseId(),t.getStatus().name(),t.getNotes(),t.getCreatedAt(),t.getPostedAt(),t.getItems().stream().map(i->new ItemResponse(i.getId(),i.getProductId(),i.getQuantity())).toList());}
 //  private String clean(String s){return s==null||s.isBlank()?null:s.trim();}
 // }
@@ -47,6 +47,7 @@
 
 
 package com.distribumind.modules.inventory.application.service.transfer;
+import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import com.distribumind.modules.audit.application.service.AuditService;
 import com.distribumind.modules.auth.api.CurrentUserFacade;
@@ -76,7 +77,9 @@ import com.distribumind.shared.exception.NotFoundException;
 @Service
 @Transactional
 public class StockTransferService {
+    private final WarehouseAccess access;
 
+    private final com.distribumind.shared.approval.IndependentApproval reviews;
     private final StockTransferRepository transfers;
     private final WarehouseService warehouses;
     private final ProductRepository products;
@@ -84,14 +87,16 @@ public class StockTransferService {
     private final AuditService audit;
     private final CurrentUserFacade user;
 
-    public StockTransferService(
-            StockTransferRepository transfers,
+    public StockTransferService(WarehouseAccess access,
+            com.distribumind.shared.approval.IndependentApproval reviews, StockTransferRepository transfers,
             WarehouseService warehouses,
             ProductRepository products,
             InventoryService inventory,
             AuditService audit,
             CurrentUserFacade user
     ) {
+        this.access = access;
+        this.reviews = reviews;
         this.transfers = transfers;
         this.warehouses = warehouses;
         this.products = products;
@@ -108,6 +113,11 @@ public class StockTransferService {
             );
         }
 
+        boolean sourceRequest = access.assignedSites().contains(request.sourceWarehouseId());
+        UUID authoritySite = sourceRequest ? request.sourceWarehouseId() : request.destinationWarehouseId();
+        if (sourceRequest) access.requireOperation(authoritySite, "WAREHOUSE");
+        else access.requirePrimary(authoritySite);
+        access.requireCommercialSite(sourceRequest ? request.destinationWarehouseId() : request.sourceWarehouseId());
         warehouses.requireActive(request.sourceWarehouseId());
         warehouses.requireActive(request.destinationWarehouseId());
 
@@ -158,58 +168,51 @@ public class StockTransferService {
 
         StockTransfer savedTransfer = transfers.save(transfer);
 
+        reviews.request("TRANSFER_RELEASE",savedTransfer.getId(),"WAREHOUSE",
+                access.assignmentId(authoritySite, !sourceRequest), material(savedTransfer));
         return response(savedTransfer);
     }
 
     @Transactional(readOnly = true)
     public TransferResponse get(UUID id) {
-        return response(find(id));
+        StockTransfer transfer = find(id);
+        requireParticipant(transfer);
+        return response(transfer);
     }
 
     @Transactional(readOnly = true)
     public List<TransferResponse> list() {
-        return transfers.findAll()
+        return (access.hasRole("MANAGER") ? transfers.findAll() : transfers.findForActor(access.actor()))
                 .stream()
                 .map(this::response)
                 .toList();
     }
 
     public TransferResponse post(UUID id) {
+        requireParticipant(find(id));
+        throw new ConflictException("Use source dispatch and destination receipt for this transfer");
+    }
 
-        // Lock the transfer row to prevent concurrent posting.
-        StockTransfer transfer = lock(id);
-
-        if (transfer.getStatus() != StockTransferStatus.DRAFT) {
-            throw new ConflictException(
-                    "Only draft transfers can be posted"
-            );
+    private void requireParticipant(StockTransfer transfer) {
+        if (access.hasRole("MANAGER")) return;
+        var sites = access.assignedSites();
+        if (!sites.contains(transfer.getSourceWarehouseId()) && !sites.contains(transfer.getDestinationWarehouseId())) {
+            throw WarehouseAccess.missing();
         }
+    }
 
-        List<InventoryService.TransferStockLine> lines =
-                transfer.getItems()
-                        .stream()
-                        .map(item -> new InventoryService.TransferStockLine(
-                                item.getProductId(),
-                                item.getQuantity()
-                        ))
-                        .toList();
-
-        // Update balances and record movements in the same transaction.
-        inventory.recordTransfer(
-                id,
-                transfer.getSourceWarehouseId(),
-                transfer.getDestinationWarehouseId(),
-                lines
-        );
-
-        transfer.markPosted();
-        record(id, "POSTED");
-
-        return response(transfer);
+    private Object material(StockTransfer transfer) {
+        return java.util.Arrays.asList(transfer.getSourceWarehouseId(), transfer.getDestinationWarehouseId(),
+                transfer.getNotes(), transfer.getItems().stream()
+                .sorted(java.util.Comparator.comparing(StockTransferItem::getProductId))
+                .map(i -> java.util.List.of(i.getProductId(), i.getQuantity())).toList());
     }
 
     public TransferResponse dispatch(UUID id) {
         StockTransfer transfer = lock(id);
+        if (!access.canOperate(transfer.getSourceWarehouseId(), true)) throw WarehouseAccess.missing();
+        if (transfer.getStatus() == StockTransferStatus.DRAFT) reviews.lockParticipants("TRANSFER_RELEASE", id);
+        access.requirePrimary(transfer.getSourceWarehouseId());
         if (transfer.getStatus() != StockTransferStatus.DRAFT) {
             throw new ConflictException("Only draft transfers can be dispatched");
         }
@@ -217,6 +220,7 @@ public class StockTransferService {
                 .map(item -> new InventoryService.TransferStockLine(item.getProductId(), item.getQuantity()))
                 .sorted(Comparator.comparing(InventoryService.TransferStockLine::productId))
                 .toList();
+        reviews.approve("TRANSFER_RELEASE",id,"WAREHOUSE",material(transfer));
         inventory.dispatchTransfer(id, transfer.getSourceWarehouseId(), transfer.getDestinationWarehouseId(), lines);
         transfer.markDispatched();
         record(id, "DISPATCHED");
@@ -225,6 +229,7 @@ public class StockTransferService {
 
     public TransferResponse receive(UUID id) {
         StockTransfer transfer = lock(id);
+        access.requireOperation(transfer.getDestinationWarehouseId(),"WAREHOUSE");
         if (transfer.getStatus() != StockTransferStatus.IN_TRANSIT) {
             throw new ConflictException("Only in-transit transfers can be received");
         }
@@ -235,8 +240,8 @@ public class StockTransferService {
     }
 
     public TransferResponse cancel(UUID id) {
-
         StockTransfer transfer = lock(id);
+        access.requirePrimary(transfer.getSourceWarehouseId());
 
         if (transfer.getStatus() != StockTransferStatus.DRAFT) {
             throw new ConflictException(
@@ -257,14 +262,12 @@ public class StockTransferService {
 
     private StockTransfer find(UUID id) {
         return transfers.findById(id)
-                .orElseThrow(() -> new NotFoundException(
-                        "Stock transfer not found"
-                ));
+                .orElseThrow(() -> WarehouseAccess.missing());
     }
 
     private StockTransfer lock(UUID id) {
         return transfers.findByIdForUpdate(id)
-                .orElseThrow(() -> new NotFoundException("Stock transfer not found"));
+                .orElseThrow(() -> WarehouseAccess.missing());
     }
 
     private TransferResponse response(StockTransfer transfer) {
@@ -287,8 +290,19 @@ public class StockTransferService {
                 transfer.getCreatedAt(),
                 transfer.getPostedAt(),
                 items,
-                transfer.getDispatchedAt()
+                transfer.getDispatchedAt(),
+                allowedActions(transfer)
         );
+    }
+
+    private List<String> allowedActions(StockTransfer transfer) {
+        if (!access.hasRole("WAREHOUSE")) return List.of();
+        if (transfer.getStatus() == StockTransferStatus.IN_TRANSIT
+                && access.canOperate(transfer.getDestinationWarehouseId(), false)) return List.of("receive");
+        if (transfer.getStatus() != StockTransferStatus.DRAFT
+                || !access.canOperate(transfer.getSourceWarehouseId(), true)) return List.of();
+        return reviews.canReview("TRANSFER_RELEASE", transfer.getId())
+                ? List.of("dispatch", "cancel") : List.of("cancel");
     }
 
     private String clean(String value) {

@@ -175,7 +175,7 @@
 //         }
 //     }
 
-//     public StockMovementResponse adjust(AdjustmentRequest request) {
+//     StockMovementResponse applyReviewedAdjustment(UUID reviewId,AdjustmentRequest request) {
 
 //         warehouses.requireActive(request.warehouseId());
 
@@ -255,7 +255,7 @@
 //             UUID warehouseId
 //     ) {
 
-//         return balances.findBalances(warehouseId, productId)
+//         return balances.findBalances(warehouseId, productId, access.actor(), access.oversight())
 //                 .stream()
 //                 .map(row -> new StockBalanceResponse(
 //                         row.getProductId(),
@@ -404,6 +404,7 @@
 
 
 package com.distribumind.modules.inventory.application.service;
+import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import com.distribumind.modules.audit.application.service.AuditService;
 import com.distribumind.modules.auth.api.CurrentUserFacade;
@@ -426,6 +427,7 @@ import java.util.*;
 @Service
 @Transactional
 public class InventoryService implements InventoryFacade {
+    private final WarehouseAccess access;
 
     private final StockMovementRepository movements;
     private final InventoryBalanceRepository balances;
@@ -435,7 +437,7 @@ public class InventoryService implements InventoryFacade {
     private final SystemSettingsService settings;
     private final AuditService audit;
 
-    public InventoryService(
+    public InventoryService(WarehouseAccess access,
             StockMovementRepository movements,
             InventoryBalanceRepository balances,
             ProductRepository products,
@@ -444,6 +446,7 @@ public class InventoryService implements InventoryFacade {
             SystemSettingsService settings,
             AuditService audit
     ) {
+        this.access = access;
         this.movements = movements;
         this.balances = balances;
         this.products = products;
@@ -602,7 +605,7 @@ public class InventoryService implements InventoryFacade {
                 "CUSTOMER_RETURN", returnId, "Accepted customer return", originalCost);
     }
 
-    public StockMovementResponse adjust(AdjustmentRequest request) {
+    StockMovementResponse applyReviewedAdjustment(UUID reviewId,AdjustmentRequest request) {
 
         warehouses.requireActive(request.warehouseId());
 
@@ -628,7 +631,7 @@ public class InventoryService implements InventoryFacade {
                 delta,
                 type,
                 "ADJUSTMENT",
-                UUID.randomUUID(),
+                reviewId,
                 request.reason().trim()
         );
 
@@ -644,21 +647,37 @@ public class InventoryService implements InventoryFacade {
             Pageable pageable
     ) {
 
-        Page<StockMovement> result;
-
-        if (productId != null && warehouseId != null) {
-            result = movements.findByProductIdAndWarehouseId(
-                    productId, warehouseId, pageable
-            );
-        } else if (productId != null) {
-            result = movements.findByProductId(productId, pageable);
-        } else if (warehouseId != null) {
-            result = movements.findByWarehouseId(warehouseId, pageable);
-        } else {
-            result = movements.findAll(pageable);
+        var sort = pageable.getSortOr(org.springframework.data.domain.Sort.by("createdAt").descending());
+        var sortable = java.util.Set.of("id","createdAt","productId","warehouseId","movementType","quantityDelta","referenceType","referenceId");
+        if (sort.stream().anyMatch(order -> !sortable.contains(order.getProperty()))) {
+            throw new IllegalArgumentException("Unsupported movement sort field");
         }
-
+        var page = org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(),pageable.getPageSize(),
+                sort.and(org.springframework.data.domain.Sort.by("id")));
+        var result = movements.findScoped(productId,warehouseId,access.assignedSites(),access.oversight(),page);
         return result.map(this::response);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<StockBalanceResponse> orderLineBalance(UUID product, UUID site) {
+        java.util.Objects.requireNonNull(product);
+        java.util.Objects.requireNonNull(site);
+        return balances.findBalances(site, product, access.actor(), true).stream().findFirst().map(this::balanceResponse);
+    }
+
+    @Transactional
+    public List<AvailabilityResponse> salesAvailability(UUID product, UUID site) {
+        if (product == null || site == null) return List.of();
+        access.requireCommercialSite(site);
+        requireActiveProduct(product);
+        BigDecimal available = orderLineBalance(product, site)
+                .map(StockBalanceResponse::availableQuantity).orElse(BigDecimal.ZERO);
+        return List.of(new AvailabilityResponse(product, site, available));
+    }
+
+    private StockBalanceResponse balanceResponse(InventoryBalanceRepository.BalanceProjection row) {
+        return new StockBalanceResponse(row.getProductId(), row.getWarehouseId(), row.getQuantity(),
+                row.getReservedQuantity(), row.getAvailableQuantity(), row.getAverageCost(), row.getAverageCostKnown());
     }
 
     @Transactional(readOnly = true)
@@ -667,17 +686,9 @@ public class InventoryService implements InventoryFacade {
             UUID warehouseId
     ) {
 
-        return balances.findBalances(warehouseId, productId)
+        return balances.findBalances(warehouseId, productId, access.actor(), access.oversight())
                 .stream()
-                .map(row -> new StockBalanceResponse(
-                        row.getProductId(),
-                        row.getWarehouseId(),
-                        row.getQuantity(),
-                        row.getReservedQuantity(),
-                        row.getAvailableQuantity(),
-                        row.getAverageCost(),
-                        row.getAverageCostKnown()
-                ))
+                .map(this::balanceResponse)
                 .toList();
     }
 

@@ -95,3 +95,16 @@ recordScopeChecker.assertCanAccessCustomer(currentUser, order.customerId());
 | rep1@distribumind.test, rep2@distribumind.test | SALES_REP (two reps, to demo record scope) |
 | finance@distribumind.test | FINANCE |
 | delivery@distribumind.test | DELIVERY |
+
+
+## Phase 3.0-A record scope
+
+Use the repository-root Phase 3.0-A authorization matrix for current endpoint policies and approval evidence. Each capability is evaluated for its action and resource. Combined roles still require live record relationships and independent approval.
+
+- Admin manages assignment terms and operational activation. Global Manager approves commercial plans. Warehouse execution requires active WAREHOUSE authority and live membership at the operational site. Local primary approval is a warehouse assignment and does not grant the enterprise MANAGER role.
+- Purchasing may propose receiving quantities for assigned operational sites. Warehouse staff operate on the remainder of approved allocations at their assigned site. Sales-only availability exposes one selected product-site quantity. Finance retains authorized financial oversight. Transfers require source primary release and destination posting authority.
+- A coordinator can plan or act on plans within linked warehouse scope. A driver can read assigned plans and update their own stops. Delivery oversight does not confer stop posting. Admin, Manager or Finance oversight is applied only to the endpoints listed in the Phase 3.0-A matrix.
+- Live assignment and role changes affect subsequent requests even with an existing access token. Prior assistant messages remain subject to current context entitlement.
+
+
+V33 dispatch requires the DELIVERY_COORDINATOR capability and live operational assignment at every linked warehouse. Manager oversight does not grant dispatch authority. A coordinator who holds additional roles is still subject to both vehicle capacity limits. Authorized catalog and vehicle users verify measurements through the existing master record workflows.

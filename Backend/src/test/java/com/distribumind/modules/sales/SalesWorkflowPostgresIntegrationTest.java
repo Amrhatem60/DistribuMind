@@ -1,4 +1,5 @@
 package com.distribumind.modules.sales;
+import com.distribumind.shared.integration.WarehouseFixture;
 
 import static com.distribumind.modules.pricing.presentation.dto.PriceListDtos.*;
 import static com.distribumind.modules.finance.presentation.dto.BillingDtos.*;
@@ -75,7 +76,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({SalesOrderService.class, SalesOrderRepository.class, SalesOrderReservationService.class,
+@Import({com.distribumind.modules.warehouses.application.service.WarehouseAccess.class,
+        com.distribumind.shared.approval.IndependentApproval.class,
+        com.fasterxml.jackson.databind.ObjectMapper.class,
+        SalesOrderService.class, SalesOrderRepository.class, SalesOrderReservationService.class,
         FulfilmentService.class, FulfilmentRepository.class, PricingService.class, PriceListRepository.class,
         CreditExposureService.class, SalesCommitmentRepository.class, ReceivablesRepository.class,
         BillingService.class, BillingRepository.class, SalesBillingRepository.class,
@@ -133,11 +137,16 @@ class SalesWorkflowPostgresIntegrationTest {
                 INSERT INTO warehouses (id, code, name, address, created_at, updated_at)
                 VALUES (gen_random_uuid(), 'SALES-WH', 'Warehouse', 'Address', now(), now()) RETURNING id
                 """, UUID.class);
+        String actorEmail="manager@workflow.test";
+        String[] roles={"MANAGER","WAREHOUSE","DELIVERY_COORDINATOR","DELIVERY"};
+        WarehouseFixture.grant(jdbc,user,roles);
+        WarehouseFixture.term(jdbc,warehouse,user,true);
+        WarehouseFixture.login(actorEmail,roles);
         UUID unit = jdbc.queryForObject("INSERT INTO units(code,name) VALUES ('SALES','Each') RETURNING id", UUID.class);
         UUID category = jdbc.queryForObject("INSERT INTO categories(name) VALUES ('Sales') RETURNING id", UUID.class);
         UUID product = jdbc.queryForObject("""
-                INSERT INTO products(sku,name,unit_id,category_id,weight)
-                VALUES ('SALES-SKU','Product',?,?,2) RETURNING id
+                INSERT INTO products(sku,name,unit_id,category_id,weight,volume,dispatch_dimensions_verified)
+                VALUES ('SALES-SKU','Product',?,?,2,0.25,true) RETURNING id
                 """, UUID.class, unit, category);
         jdbc.update("""
                 INSERT INTO stock_balances(id,product_id,warehouse_id,quantity,updated_at,avg_cost,avg_cost_known)
@@ -151,8 +160,11 @@ class SalesWorkflowPostgresIntegrationTest {
         assertEquals(new BigDecimal("80.00"), draft.order().totalAmount());
         assertThrows(ConflictException.class, () -> orders.confirm(id, new Confirmation("Promo", null), true));
         assertEquals(new BigDecimal("0.000"), inventory.balances(product, warehouse).get(0).reservedQuantity());
+        assertThrows(ConflictException.class, () -> orders.confirm(id, new Confirmation("Promo","Same actor"),true));
+        jdbc.update("UPDATE customers SET credit_limit=1000 WHERE id=?",customer);
+        jdbc.update("UPDATE system_settings SET value='25' WHERE key='max_discount_pct'");
         assertEquals("CONFIRMED", orders.confirm(id, new Confirmation("Promo", "Approved exception"), true).order().status());
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM credit_overrides WHERE sales_order_id = ?", Integer.class, id));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM credit_overrides WHERE sales_order_id = ?", Integer.class, id));
         var reorder = planning.saveReorderLevel(new ReorderLevelRequest(product, warehouse,
                 new BigDecimal("3"), new BigDecimal("10")));
         assertTrue(reorder.lowStock());
@@ -200,18 +212,41 @@ class SalesWorkflowPostgresIntegrationTest {
         var profit = profitability.report(LocalDate.now().minusDays(1), LocalDate.now().plusDays(1));
         assertEquals(new BigDecimal("14.00"), profit.grossProfit());
 
-        jdbc.update("INSERT INTO user_roles(user_id,role_id) SELECT ?, id FROM roles WHERE name = 'DELIVERY'", user);
+
         UUID vehicle = jdbc.queryForObject("""
-                INSERT INTO vehicles(registration_number,capacity,capacity_unit)
-                VALUES ('WORKFLOW-VEHICLE',9,'kg') RETURNING id
+                INSERT INTO vehicles(registration_number,capacity,capacity_unit,volume_capacity_m3)
+                VALUES ('WORKFLOW-VEHICLE',9,'kg',2) RETURNING id
                 """, UUID.class);
         var planRequest = new PlanRequest(LocalDate.now(), vehicle, user, List.of(id));
         var plan = delivery.create(planRequest);
         assertThrows(ConflictException.class, () -> delivery.create(planRequest));
         delivery.assign(plan.id());
-        assertThrows(ConflictException.class, () -> delivery.dispatch(plan.id(), null, false));
-        jdbc.update("UPDATE vehicles SET capacity = 10 WHERE id = ?", vehicle);
-        assertEquals("DISPATCHED", delivery.dispatch(plan.id(), null, false).status());
+        jdbc.update("UPDATE system_settings SET value='true' WHERE key='allow_vehicle_overload_override'");
+        assertTrue(assertThrows(ConflictException.class, () -> delivery.dispatch(plan.id()))
+                .getMessage().contains("weight limit exceeded"));
+        jdbc.update("UPDATE vehicles SET capacity=11, volume_capacity_m3=1 WHERE id=?", vehicle);
+        assertTrue(assertThrows(ConflictException.class, () -> delivery.dispatch(plan.id()))
+                .getMessage().contains("volume limit exceeded"));
+        jdbc.update("UPDATE vehicles SET capacity=9 WHERE id=?", vehicle);
+        assertTrue(assertThrows(ConflictException.class, () -> delivery.dispatch(plan.id()))
+                .getMessage().contains("weight and volume limit exceeded"));
+        jdbc.update("UPDATE vehicles SET volume_capacity_m3=NULL WHERE id=?", vehicle);
+        assertTrue(assertThrows(ConflictException.class, () -> delivery.dispatch(plan.id()))
+                .getMessage().contains("verified vehicle load limits"));
+        jdbc.update("UPDATE vehicles SET volume_capacity_m3=1.25,capacity=10,capacity_unit='lb' WHERE id=?", vehicle);
+        assertTrue(assertThrows(ConflictException.class, () -> delivery.dispatch(plan.id()))
+                .getMessage().contains("verified vehicle load limits"));
+        jdbc.update("UPDATE vehicles SET capacity_unit='kg' WHERE id=?", vehicle);
+        jdbc.update("UPDATE products SET dispatch_dimensions_verified=false WHERE id=?", product);
+        assertTrue(assertThrows(ConflictException.class, () -> delivery.dispatch(plan.id()))
+                .getMessage().contains("Verify shipment quantity"));
+        assertEquals("ASSIGNED", delivery.get(plan.id(), false).status());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM delivery_stops WHERE plan_id=? AND load_volume_m3 IS NOT NULL", Integer.class, plan.id()));
+        jdbc.update("UPDATE products SET dispatch_dimensions_verified=true WHERE id=?", product);
+        assertEquals("DISPATCHED", delivery.dispatch(plan.id()).status());
+        assertEquals(0, new BigDecimal("1.25").compareTo(jdbc.queryForObject(
+                "SELECT load_volume_m3 FROM delivery_stops WHERE plan_id=?", BigDecimal.class, plan.id())));
         assertEquals("Original address", plan.stops().get(0).address());
         delivery.finishStop(plan.id(), plan.stops().get(0).id(), new StopUpdate(StopResult.DELIVERED, "POD-1"));
         assertEquals("COMPLETED", delivery.complete(plan.id(), null).status());
@@ -223,7 +258,10 @@ class SalesWorkflowPostgresIntegrationTest {
                 List.of(new RequestLine(fulfilmentLineId, BigDecimal.valueOf(2))))));
         returns.inspect(returned.id(), new Inspection(List.of(new InspectionLine(returned.items().get(0).id(),
                 Disposition.RESTOCKABLE, warehouse, "Unopened"))));
+        WarehouseFixture.account(jdbc,"finance@workflow.test","FINANCE");
+        WarehouseFixture.login("finance@workflow.test","FINANCE");
         returns.approve(returned.id());
+        WarehouseFixture.login(actorEmail,roles);
         assertEquals(new BigDecimal("6.00"), billing.invoice(invoiceId, false).invoice().outstanding());
         assertEquals("RECEIVED", returns.receive(returned.id()).status());
         assertEquals(new BigDecimal("4.000"), inventory.balances(product, warehouse).get(0).quantity());
@@ -251,7 +289,7 @@ class SalesWorkflowPostgresIntegrationTest {
         assertFalse(calculator.calculate(ScenarioCalculator.Type.ADD_VEHICLES, period,
                 Map.of("vehicleCount", 2, "vehicleCapacityKg", 10, "monthlyCostPerVehicle", 20)).metrics().isEmpty());
         assertFalse(calculator.calculate(ScenarioCalculator.Type.INCREASE_CREDIT, period,
-                Map.of("customerId", customer.toString(), "newCreditLimit", 20, "additionalCreditSales", 10)).metrics().isEmpty());
+                Map.of("customerId", customer.toString(), "newCreditLimit", 1200, "additionalCreditSales", 10)).metrics().isEmpty());
         assertThrows(ConflictException.class, () -> calculator.calculate(ScenarioCalculator.Type.CHANGE_SUPPLIER, period,
                 Map.of("supplierId", UUID.randomUUID().toString(), "productId", product.toString(),
                         "comparisonQty", 10, "newUnitCost", 8, "newLeadDays", 2)));

@@ -49,7 +49,8 @@ public final class CatalogResponses {
             String unitName,
             String status,
             BigDecimal weight,
-            BigDecimal volume
+            BigDecimal volume,
+            boolean dispatchDimensionsVerified
     ) {
     }
 }

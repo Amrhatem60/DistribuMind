@@ -107,6 +107,7 @@
 
 
 package com.distribumind.modules.analytics.application.service;
+import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -129,10 +130,12 @@ import com.distribumind.modules.analytics.presentation.dto.InventoryAnalyticsDto
 
 @Service
 public class InventoryAnalyticsService {
+    private final WarehouseAccess access;
 
     private final JdbcTemplate jdbc;
 
-    public InventoryAnalyticsService(JdbcTemplate jdbc) {
+    public InventoryAnalyticsService(WarehouseAccess access, JdbcTemplate jdbc) {
+        this.access = access;
         this.jdbc = jdbc;
     }
 
@@ -196,7 +199,7 @@ public class InventoryAnalyticsService {
                       AND (
                           CAST(? AS UUID) IS NULL
                           OR sm.warehouse_id = ?
-                      )
+                      ) AND (? OR EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=sm.warehouse_id))
                 ),
 
                 depletion AS (
@@ -261,7 +264,7 @@ public class InventoryAnalyticsService {
 
                 Date.valueOf(to),
                 warehouseId,
-                warehouseId,
+                warehouseId,access.oversight(),access.actor(),
                 Date.valueOf(from)
         );
     }
@@ -307,7 +310,7 @@ public class InventoryAnalyticsService {
                       AND (
                           CAST(? AS UUID) IS NULL
                           OR sm.warehouse_id = ?
-                      )
+                      ) AND (? OR EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=sm.warehouse_id))
 
                     GROUP BY
                         sm.product_id,
@@ -332,7 +335,7 @@ public class InventoryAnalyticsService {
                       AND (
                           CAST(? AS UUID) IS NULL
                           OR sm.warehouse_id = ?
-                      )
+                      ) AND (? OR EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=sm.warehouse_id))
 
                     GROUP BY
                         sm.product_id,
@@ -421,12 +424,12 @@ public class InventoryAnalyticsService {
                 Date.valueOf(from),
                 Date.valueOf(to),
                 warehouseId,
-                warehouseId,
+                warehouseId,access.oversight(),access.actor(),
 
                 Date.valueOf(previousFrom),
                 Date.valueOf(previousTo),
                 warehouseId,
-                warehouseId
+                warehouseId,access.oversight(),access.actor()
         );
     }
 

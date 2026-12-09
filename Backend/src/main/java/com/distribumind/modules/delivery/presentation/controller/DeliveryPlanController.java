@@ -48,12 +48,8 @@ public class DeliveryPlanController {
     public Plan assign(@PathVariable UUID id) { return service.assign(id); }
 
     @PostMapping("/{id}/dispatch")
-    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY_COORDINATOR')")
-    public Plan dispatch(@PathVariable UUID id, @Valid @RequestBody(required = false) DispatchRequest request,
-                         Authentication authentication) {
-        return service.dispatch(id, request, authentication.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals("ROLE_MANAGER")));
-    }
+    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    public Plan dispatch(@PathVariable UUID id) { return service.dispatch(id); }
 
     @PatchMapping("/{id}/stops/{stopId}")
     @PreAuthorize("hasRole('DELIVERY')")

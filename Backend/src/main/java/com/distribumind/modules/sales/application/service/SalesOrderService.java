@@ -1,4 +1,5 @@
 package com.distribumind.modules.sales.application.service;
+import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import static com.distribumind.modules.sales.presentation.dto.SalesOrderDtos.*;
 
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class SalesOrderService {
+    private final WarehouseAccess access;
     private final SalesOrderRepository orders;
     private final CatalogService catalog;
     private final CustomerService customers;
@@ -41,11 +43,12 @@ public class SalesOrderService {
     private final CurrentUserFacade user;
     private final AuditService audit;
 
-    public SalesOrderService(SalesOrderRepository orders, CatalogService catalog, CustomerService customers,
+    public SalesOrderService(WarehouseAccess access, SalesOrderRepository orders, CatalogService catalog, CustomerService customers,
                              WarehouseService warehouses, PricingService pricing, CreditExposureService credit,
                              InventoryService inventory, SalesOrderReservationService reservations,
                              SystemSettingsService settings, DocumentNumberService numbers, CurrentUserFacade user,
                              AuditService audit) {
+        this.access = access;
         this.orders = orders;
         this.catalog = catalog;
         this.customers = customers;
@@ -62,13 +65,16 @@ public class SalesOrderService {
 
     @Transactional(readOnly = true)
     public List<OrderSummary> list(boolean scoped, int page, int size, boolean fulfilmentQueue) {
-        return orders.list(scoped ? customers.assignedCustomerIds(actor()) : null, page, size, fulfilmentQueue);
+        return orders.visibleOrders(actor(),enterpriseRead(),access.hasRole("SALES_REP"),siteRead(),page,size,fulfilmentQueue);
     }
 
     @Transactional(readOnly = true)
     public OrderDetail get(UUID id, boolean scoped) {
         OrderSummary order = find(id, false);
-        requireScope(customers.getForOrdering(order.customerId()), scoped);
+        if (!enterpriseRead() && !(siteRead() && access.assignedSites().contains(order.warehouseId()))
+                && !(access.hasRole("SALES_REP") && actor().equals(customers.getForOrdering(order.customerId()).salesRepId()))) {
+            throw WarehouseAccess.missing();
+        }
         return detail(order);
     }
 
@@ -81,6 +87,7 @@ public class SalesOrderService {
         CustomerResponse customer = customers.lockForOrdering(request.customerId());
         requireScope(customer, scoped);
         requireActive(customer);
+        access.requireCommercialSite(request.warehouseId());
         warehouses.requireActive(request.warehouseId());
         if (request.requiredDate() != null && request.requiredDate().isBefore(request.orderDate())) {
             throw new ConflictException("Required date cannot precede the order date");
@@ -106,6 +113,7 @@ public class SalesOrderService {
         CustomerResponse customer = customers.lockForOrdering(order.customerId());
         requireScope(customer, !manager);
         requireActive(customer);
+        access.requireCommercialSite(order.warehouseId());
         warehouses.requireActive(order.warehouseId());
         List<OrderLine> lines = orders.items(id);
         if (lines.isEmpty()) throw new ConflictException("The order has no items");
@@ -171,8 +179,7 @@ public class SalesOrderService {
                 line.discount().multiply(BigDecimal.valueOf(100))
                         .compareTo(line.lineTotal().add(line.discount()).multiply(maximum)) > 0);
         if (needsApproval) {
-            requireOverride(manager, reason, "A manager reason is required for discounts above the configured cap");
-            record(order.id(), "SALES_DISCOUNT_APPROVED", reason.strip());
+            throw new ConflictException("Discount exceeds the cap. Independent commercial approval is required.");
         }
     }
 
@@ -181,24 +188,21 @@ public class SalesOrderService {
         var exposure = credit.get(order.customerId(), false);
         BigDecimal projected = exposure.exposure().add(order.totalAmount());
         if (projected.compareTo(exposure.creditLimit()) > 0) {
-            requireOverride(manager, reason, "Credit limit exceeded. A manager reason is required to confirm.");
-            orders.creditOverride(order, actor(), exposure.creditLimit(), projected, reason.strip());
-            record(order.id(), "SALES_CREDIT_OVERRIDE_APPROVED", reason.strip());
+            throw new ConflictException("Credit limit exceeded. Independent credit approval is required.");
         }
     }
 
-    private void requireOverride(boolean manager, String reason, String message) {
-        if (!manager || reason == null || reason.isBlank()) throw new ConflictException(message);
-    }
+    private boolean enterpriseRead() { return access.hasRole("MANAGER") || access.hasRole("FINANCE"); }
+    private boolean siteRead() { return access.hasRole("WAREHOUSE") || access.hasRole("DELIVERY_COORDINATOR"); }
 
     private boolean available(OrderLine line, UUID warehouse) {
-        return inventory.balances(line.productId(), warehouse).stream()
+        return inventory.orderLineBalance(line.productId(), warehouse).stream()
                 .anyMatch(balance -> balance.availableQuantity().compareTo(line.quantity()) >= 0);
     }
 
     private OrderDetail detail(OrderSummary order) {
         List<OrderLine> lines = orders.items(order.id());
-        boolean warning = lines.stream().anyMatch(line -> inventory.balances(line.productId(), order.warehouseId())
+        boolean warning = lines.stream().anyMatch(line -> inventory.orderLineBalance(line.productId(), order.warehouseId())
                 .stream().anyMatch(balance -> balance.averageCostKnown()
                         && balance.averageCost().multiply(line.quantity()).compareTo(line.lineTotal()) > 0));
         return new OrderDetail(order, lines, warning);

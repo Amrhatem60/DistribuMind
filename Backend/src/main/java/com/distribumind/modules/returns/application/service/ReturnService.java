@@ -1,4 +1,5 @@
 package com.distribumind.modules.returns.application.service;
+import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import static com.distribumind.modules.returns.presentation.dto.ReturnDtos.*;
 
@@ -30,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class ReturnService {
+    private final WarehouseAccess access;
+    private final com.distribumind.shared.approval.IndependentApproval reviews;
     private final ReturnRepository returns;
     private final ReturnBilling billing;
     private final SalesBilling sales;
@@ -40,9 +43,10 @@ public class ReturnService {
     private final CurrentUserFacade user;
     private final AuditService audit;
 
-    public ReturnService(ReturnRepository returns, ReturnBilling billing, SalesBilling sales, InventoryFacade inventory,
+    public ReturnService(com.distribumind.shared.approval.IndependentApproval reviews,WarehouseAccess access, ReturnRepository returns, ReturnBilling billing, SalesBilling sales, InventoryFacade inventory,
                          WarehouseService warehouses, CustomerService customers, DocumentNumberService numbers,
                          CurrentUserFacade user, AuditService audit) {
+        this.access = access; this.reviews=reviews;
         this.returns = returns;
         this.billing = billing;
         this.sales = sales;
@@ -56,13 +60,15 @@ public class ReturnService {
 
     @Transactional(readOnly = true)
     public List<ReturnRecord> list(boolean scoped) {
-        return returns.list(scoped ? customers.assignedCustomerIds(actor()) : null);
+        return returns.visible(actor(),enterprise(),access.hasRole("SALES_REP"),access.hasRole("WAREHOUSE"));
     }
 
     @Transactional(readOnly = true)
     public ReturnRecord get(UUID id, boolean scoped) {
         var record = find(id, false);
-        if (scoped && !actor().equals(customers.getForOrdering(record.customerId()).salesRepId())) {
+        var sites = returns.returnSites(id);
+        if (!enterprise() && !(access.hasRole("WAREHOUSE") && !sites.isEmpty() && access.assignedSites().containsAll(sites))
+                && !(access.hasRole("SALES_REP") && actor().equals(customers.getForOrdering(record.customerId()).salesRepId()))) {
             throw new NotFoundException("Return not found");
         }
         return record;
@@ -70,11 +76,13 @@ public class ReturnService {
 
     @Transactional(readOnly = true)
     public List<ReturnBilling.InvoiceReference> eligibleInvoices(int page, int size) {
-        return billing.issuedSales(page, size);
+        return billing.issuedSales(actor(),page,size);
     }
 
     @Transactional(readOnly = true)
     public List<EligibleLine> eligibleLines(UUID invoiceId) {
+        var sites = returns.invoiceSites(invoiceId);
+        if (sites.isEmpty() || !access.assignedSites().containsAll(sites)) throw WarehouseAccess.missing();
         var invoice = billing.issuedSale(invoiceId);
         var posted = sales.read(invoice.orderId(), false).items().stream()
                 .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
@@ -85,13 +93,14 @@ public class ReturnService {
     }
 
     public ReturnRecord create(Request request) {
+        requireSites(returns.invoiceSites(request.invoiceId()));
         var invoice = billing.lockIssuedSale(request.invoiceId());
         var posted = sales.read(invoice.orderId(), false).items().stream()
                 .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
         var invoiced = invoice.lines().stream().collect(Collectors.toMap(ReturnBilling.InvoicedLine::fulfilmentItemId, Function.identity()));
         UUID id = UUID.randomUUID();
         String number = numbers.next("RETURN", "RET", LocalDate.now(ZoneId.of("Africa/Cairo")));
-        returns.create(id, number, invoice.customerId(), invoice.orderId(), request.invoiceId(), request.reason().strip());
+        returns.create(id, number, invoice.customerId(), invoice.orderId(), request.invoiceId(), request.reason().strip(),actor());
         var distinct = new HashSet<UUID>();
         for (RequestLine item : request.items()) {
             var source = posted.get(item.fulfilmentItemId());
@@ -110,6 +119,7 @@ public class ReturnService {
     }
 
     public ReturnRecord inspect(UUID id, Inspection inspection) {
+        requireSites(returns.returnSites(id));
         var result = requireStatus(id, "REQUESTED");
         var decisions = new HashMap<UUID, InspectionLine>();
         for (var item : inspection.items()) {
@@ -121,6 +131,7 @@ public class ReturnService {
             if (decision == null) throw new ConflictException("Inspection contains an item from a different return");
             if (decision.disposition() == Disposition.RESTOCKABLE) {
                 if (decision.warehouseId() == null) throw new ConflictException("Choose a restock warehouse");
+                access.requireOperation(decision.warehouseId(),"WAREHOUSE");
                 warehouses.requireActive(decision.warehouseId());
             } else if (decision.warehouseId() != null) {
                 throw new ConflictException("Only restockable items can have a restock warehouse");
@@ -128,11 +139,16 @@ public class ReturnService {
             returns.inspect(line.id(), decision);
         }
         boolean rejected = decisions.values().stream().allMatch(item -> item.disposition() == Disposition.REJECTED);
-        return advance(id, rejected ? "REJECTED" : "INSPECTED");
+        var inspected = advance(id, rejected ? "REJECTED" : "INSPECTED");
+        if (!rejected) reviews.request("RETURN_CREDIT",id,"WAREHOUSE",access.assignmentId(returns.invoiceSites(result.invoiceId()).get(0),false),inspected.items());
+        return inspected;
     }
 
     public ReturnRecord approve(UUID id) {
         var result = requireStatus(id, "INSPECTED");
+        UUID requester = returns.requester(id);
+        if (requester==null || requester.equals(actor())) throw new ConflictException("Independent return approval requires a known, different requester");
+        reviews.approve("RETURN_CREDIT",id,"FINANCE",result.items());
         var invoice = billing.lockIssuedSale(result.invoiceId());
         Map<UUID, ReturnBilling.InvoicedLine> invoiced = invoice.lines().stream()
                 .collect(Collectors.toMap(ReturnBilling.InvoicedLine::fulfilmentItemId, Function.identity()));
@@ -150,6 +166,7 @@ public class ReturnService {
     }
 
     public ReturnRecord receive(UUID id) {
+        requireSites(returns.returnSites(id));
         var result = requireStatus(id, "APPROVED");
         var posted = sales.read(result.orderId(), true).items().stream()
                 .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
@@ -186,6 +203,12 @@ public class ReturnService {
         returns.status(id, state);
         record(id, "RETURN_" + state, "Return changed to " + state);
         return find(id, false);
+    }
+
+    private boolean enterprise() { return access.hasRole("MANAGER") || access.hasRole("FINANCE"); }
+    private void requireSites(List<UUID> sites) {
+        if (sites.isEmpty()) throw WarehouseAccess.missing();
+        for (UUID site : sites) access.requireOperation(site,"WAREHOUSE");
     }
 
     private UUID actor() { return user.currentUserId().orElseThrow(); }

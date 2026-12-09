@@ -66,6 +66,8 @@ public final class InventoryDtos {
     ) {
     }
 
+    public record AvailabilityResponse(UUID productId, UUID warehouseId, BigDecimal availableQuantity) {}
+
     public record StockBalanceResponse(
             UUID productId,
             UUID warehouseId,

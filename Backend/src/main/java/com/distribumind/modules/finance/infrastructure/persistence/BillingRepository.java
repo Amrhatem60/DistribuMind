@@ -70,15 +70,17 @@ public class BillingRepository {
                 """, INVOICE, customerId).stream().filter(invoice -> invoice.outstanding().signum() > 0).toList();
     }
 
-    public List<InvoiceReference> issuedSales(int page, int size) {
+    public List<InvoiceReference> issuedSales(UUID actor,int page, int size) {
         return jdbc.query("""
                 SELECT i.id, i.invoice_number FROM invoices i
                 WHERE i.status IN ('ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'OVERDUE')
+                  AND NOT EXISTS (SELECT 1 FROM invoice_receiving_sites s WHERE s.invoice_id=i.id AND NOT EXISTS
+                    (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=s.warehouse_id))
                   AND i.sales_order_id IS NOT NULL AND EXISTS (SELECT 1 FROM invoice_items item
                       WHERE item.invoice_id = i.id AND item.fulfilment_item_id IS NOT NULL)
                 ORDER BY i.issue_date DESC, i.created_at DESC, i.id LIMIT ? OFFSET ?
                 """, (rs, row) -> new InvoiceReference(rs.getObject("id", UUID.class), rs.getString("invoice_number")),
-                size, (long) page * size);
+                actor,size, (long) page * size);
     }
 
     public List<InvoiceLine> invoiceLines(UUID id) {
