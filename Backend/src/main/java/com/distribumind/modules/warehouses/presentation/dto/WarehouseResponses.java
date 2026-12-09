@@ -6,5 +6,5 @@ import java.util.UUID;
 public final class WarehouseResponses {
     private WarehouseResponses() {}
     public record WarehouseResponse(UUID id, String code, String name, String address,
-        String city, String description, boolean active, Instant createdAt, Instant updatedAt) {}
+        String city, String description, boolean active, boolean operationalActive, Instant createdAt, Instant updatedAt) {}
 }

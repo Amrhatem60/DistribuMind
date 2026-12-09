@@ -30,21 +30,15 @@ public class SalesOrderRepository {
         return jdbc.query("SELECT * FROM sales_orders WHERE id = ?" + suffix, ORDER, id).stream().findFirst();
     }
 
-    public List<OrderSummary> list(List<UUID> customerIds, int page, int size, boolean fulfilmentQueue) {
-        if (customerIds != null && customerIds.isEmpty()) return List.of();
-        if (customerIds == null) {
-            return jdbc.query("""
-                    SELECT * FROM sales_orders
-                    WHERE (NOT ? OR status IN ('CONFIRMED', 'PARTIALLY_FULFILLED', 'FULFILLED'))
-                    ORDER BY created_at DESC, id LIMIT ? OFFSET ?
-                    """, ORDER, fulfilmentQueue, size, (long) page * size);
-        }
-        return new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc).query("""
-                SELECT * FROM sales_orders WHERE customer_id IN (:customerIds)
-                AND (NOT :queue OR status IN ('CONFIRMED', 'PARTIALLY_FULFILLED', 'FULFILLED'))
-                ORDER BY created_at DESC, id LIMIT :size OFFSET :offset
-                """, java.util.Map.of("customerIds", customerIds, "size", size, "offset", (long) page * size,
-                "queue", fulfilmentQueue), ORDER);
+    public List<OrderSummary> visibleOrders(UUID actor, boolean enterprise, boolean sales, boolean warehouse,
+                                          int page,int size,boolean queue) {
+        return jdbc.query("""
+                SELECT o.* FROM sales_orders o JOIN customers c ON c.id=o.customer_id
+                WHERE (? OR (? AND c.sales_rep_id=?) OR (? AND EXISTS (SELECT 1 FROM current_warehouse_assignments a
+                         WHERE a.user_id=? AND a.warehouse_id=o.warehouse_id)))
+                  AND (NOT ? OR o.status IN ('CONFIRMED','PARTIALLY_FULFILLED','FULFILLED'))
+                ORDER BY o.created_at DESC,o.id LIMIT ? OFFSET ?
+                """,ORDER,enterprise,sales,actor,warehouse,actor,queue,size,(long)page*size);
     }
 
     public List<OrderLine> items(UUID orderId) {

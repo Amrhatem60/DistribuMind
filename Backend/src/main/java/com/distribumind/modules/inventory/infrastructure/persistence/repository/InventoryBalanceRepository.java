@@ -223,13 +223,15 @@ public interface InventoryBalanceRepository
             avg_cost AS "averageCost",
             avg_cost_known AS "averageCostKnown"
         FROM stock_balances
-        WHERE (:warehouseId IS NULL OR warehouse_id = :warehouseId)
-          AND (:productId IS NULL OR product_id = :productId)
+        WHERE (cast(:warehouseId AS uuid) IS NULL OR warehouse_id = :warehouseId)
+          AND (cast(:productId AS uuid) IS NULL OR product_id = :productId)
+          AND (:oversight OR EXISTS (SELECT 1 FROM current_warehouse_assignments a
+                WHERE a.user_id = :actor AND a.warehouse_id = stock_balances.warehouse_id))
         ORDER BY warehouse_id, product_id
         """, nativeQuery = true)
     List<BalanceProjection> findBalances(
             @Param("warehouseId") UUID warehouseId,
-            @Param("productId") UUID productId
+            @Param("productId") UUID productId, @Param("actor") UUID actor, @Param("oversight") boolean oversight
     );
 
     interface BalanceProjection {

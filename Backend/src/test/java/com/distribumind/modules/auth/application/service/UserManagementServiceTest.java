@@ -35,7 +35,7 @@ class UserManagementServiceTest {
     void deactivatingUserRevokesAllOutstandingRefreshTokens() {
         UUID userId = UUID.randomUUID();
         User user = mock(User.class);
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(user.getId()).thenReturn(userId);
         when(user.getFullName()).thenReturn("Inactive User");
         when(user.getEmail()).thenReturn("inactive@example.test");

@@ -45,7 +45,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({AssistantService.class, DashboardService.class, WorkspaceAnalytics.class, ObjectMapper.class,
+@Import({com.distribumind.modules.warehouses.application.service.WarehouseAccess.class,
+        AssistantService.class, DashboardService.class, WorkspaceAnalytics.class, ObjectMapper.class,
         PlanningService.class, ScenarioService.class, ScenarioResultRepository.class, AssistantQuota.class})
 @Testcontainers(disabledWithoutDocker = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -124,6 +125,17 @@ class AssistantPostgresIntegrationTest {
             when(user.currentUserId()).thenReturn(Optional.of(peer));
             var peerResults = send(assistant.create().id(), "Explain a scenario").history().messages().get(1).metrics();
             assertTrue(peerResults.isEmpty());
+            verify(ai, times(1)).assistant(org.mockito.ArgumentMatchers.argThat(payload ->
+                    payload instanceof java.util.Map<?,?> facts
+                        && "Explain a scenario".equals(facts.get("question"))
+                        && ((List<?>) facts.get("metrics")).isEmpty()));
+
+            when(user.currentUserId()).thenReturn(Optional.of(first));
+            jdbc.update("DELETE FROM user_roles WHERE user_id=?", first);
+            jdbc.update("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE name='ADMIN'", first);
+            assertThrows(NotFoundException.class, () -> assistant.history(chat));
+            assertThrows(NotFoundException.class, () -> send(chat, "Retry restricted context"));
+            assertTrue(assistant.list().stream().noneMatch(row -> row.id().equals(chat)));
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -248,7 +260,9 @@ class AssistantPostgresIntegrationTest {
     }
 
     private UUID account(String name) {
-        return jdbc.queryForObject("INSERT INTO users(full_name,email,password_hash) VALUES (?,?,?) RETURNING id",
+        UUID id = jdbc.queryForObject("INSERT INTO users(full_name,email,password_hash) VALUES (?,?,?) RETURNING id",
                 UUID.class, name, name+"@example.test", "fixture");
+        jdbc.update("INSERT INTO user_roles SELECT ?,id FROM roles WHERE name=?",id,name.startsWith("scenario") ? "MANAGER" : "ADMIN");
+        return id;
     }
 }

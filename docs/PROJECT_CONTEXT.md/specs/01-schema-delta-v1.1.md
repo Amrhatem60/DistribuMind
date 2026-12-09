@@ -183,3 +183,16 @@ ALTER TABLE audit_events       ADD COLUMN before_json jsonb, ADD COLUMN after_js
 - **Fulfil:** `stock_movements(-qty, unit_cost = current avg_cost)` → `on_hand -= qty`, `reserved -= qty`; insert `fulfilment_items.unit_cost`; `sales_order_items.fulfilled_qty += qty`. Row lock on `stock_balances`.
 - **Invoice:** from `fulfilment_items` where `invoiced_qty < fulfilled_qty`; `sales_order_items.invoiced_qty += qty`.
 - **Return (RESTOCKABLE):** `stock_movements(+qty, unit_cost = fulfilment unit_cost)`; `sales_order_items.returned_qty += qty`; credit note at original price.
+
+
+## Phase 3.0-A additive physical migrations
+
+- V29 adds operational activation, dated assignment history, one current primary per site and eligibility checks. Existing warehouse rows retain their IDs and begin with operations on hold.
+- V30 adds versioned receiving plans, line/site allocations, the by-plan receipt balance view, a nullable receipt-to-plan relationship and operation review provenance. The PO lock serializes proposal activation and receipts. Existing posted receipts keep their original links and quantities.
+- V31 records the manager entitlement required for disclosure of assistant conversations. Existing conversation history is preserved and initially requires Manager access.
+- V32 records return requester provenance and adds views for invoice and return warehouse relationships. Existing origin, fulfilment and invoice data stays in place. Adjustment review and one-time execution use the review records introduced in V30.
+
+Existing physical migration files V1?V28 remain the source for earlier schema. See the Phase 3.0-A handover for deployment and in-flight reconciliation.
+
+
+V33 stores product dispatch measurement verification, nullable vehicle volume capacity in m3, and nullable successful stop volume in m3. Existing product measurements remain unverified and missing volume stays unknown. Successful dispatch records weight/volume and the compared limits in the existing audit trail.

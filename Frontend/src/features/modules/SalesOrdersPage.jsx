@@ -25,7 +25,7 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
   useEffect(() => {
     if (!canRead) return
     let active = true
-    Promise.all([listAllPages('/products'), apiRequest('/warehouses'), needsCustomers ? listAllPages('/customers') : []])
+    Promise.all([listAllPages('/products'), apiRequest(needsCustomers ? '/warehouses/operational-options' : '/warehouses'), needsCustomers ? listAllPages('/customers') : []])
       .then(([products, warehouses, customers]) => {
         if (active) setOptions({ products, warehouses, customers })
       }).catch(cause => { if (active) setError(cause.message) })
@@ -176,7 +176,7 @@ function SalesOrderDialog({ action, detail, history, options, manager, onClose, 
           </select></label>
           <label>Warehouse<select name="warehouseId" required defaultValue={order?.warehouseId || ''}>
             <option value="">Select…</option>
-            {options.warehouses.filter(row => row.active).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+            {options.warehouses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select></label>
           <label>Order date<input name="orderDate" type="date" defaultValue={order?.orderDate || today} required /></label>
           <label>Required date<input name="requiredDate" type="date" defaultValue={order?.requiredDate || ''} /></label>

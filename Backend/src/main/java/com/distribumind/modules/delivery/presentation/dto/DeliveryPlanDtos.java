@@ -18,7 +18,6 @@ public final class DeliveryPlanDtos {
     public record PlanRequest(@NotNull LocalDate plannedDate, @NotNull UUID vehicleId,
                               @NotNull UUID driverId, @NotEmpty List<@NotNull UUID> orderIds) {}
     public record StopUpdate(@NotNull StopResult result, @Size(max = 180) String proofReference) {}
-    public record DispatchRequest(@Size(max = 1000) String overrideReason) {}
     public record CompletionRequest(@DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal deliveryCost) {}
     public enum StopResult { DELIVERED, FAILED }
 

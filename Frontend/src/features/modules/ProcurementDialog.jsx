@@ -15,6 +15,8 @@ export function procurementActions(moduleKey, row, roles) {
 
   const purchasing = roles.includes('PURCHASING')
   const manager = roles.includes('MANAGER')
+  if (purchasing && ['DRAFT','APPROVED','PARTIALLY_RECEIVED'].includes(row.status)) actions.push({ key: 'allocate', label: 'Allocate receiving quantities' })
+  if (manager && receivable(row)) actions.push({ key: 'reviewPlan', label: 'Review receiving plan' })
   if (row.status === 'DRAFT' && purchasing) {
     actions.push({ key: 'edit', label: 'Edit' }, { key: 'submit', label: 'Submit' })
   }
@@ -41,6 +43,18 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
   const title = isDetails ? number : action.label
   const [choices, setChoices] = useState(null)
   const [orderId, setOrderId] = useState('')
+  const [allocation, setAllocation] = useState(null)
+  const [siteId, setSiteId] = useState('')
+  useEffect(() => {
+    if (!orderId) return
+    let current = true
+    apiRequest(`/purchase-orders/${orderId}/receiving-balances`).then(rows => {
+      if (current) setAllocation({ orderId, rows })
+    }).catch(cause => { if (current) setError(cause.message) })
+    return () => { current = false }
+  }, [orderId])
+  const balances = allocation?.orderId === orderId ? allocation.rows : []
+  const receiptLines = line => balances.find(row => row.warehouseId === siteId && row.lineId === line.id)
   const [lines, setLines] = useState(() => record?.items?.map(item => ({ ...item, key: item.id })) ?? [nextLine()])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -161,13 +175,13 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
       {isForm && Boolean(ready) && <>
         <div className="modal-fields">
           {isReceipt ? <>
-            <label>Purchase order<select value={orderId} onChange={event => setOrderId(event.target.value)} required>
+            <label>Purchase order<select value={orderId} onChange={event => { setOrderId(event.target.value); setSiteId('') }} required>
               <option value="">Select…</option>
               {choices.orders.map(item => <option key={item.id} value={item.id}>{item.poNumber} · {item.supplierName}</option>)}
             </select></label>
-            <label>Warehouse<select name="warehouseId" required>
+            <label>Warehouse<select name="warehouseId" value={siteId} onChange={event => setSiteId(event.target.value)} required>
               <option value="">Select…</option>
-              {choices.warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</option>)}
+              {choices.warehouses.filter(w => balances.some(b => b.warehouseId === w.id)).map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</option>)}
             </select></label>
             <label>Received date<input type="date" name="receivedDate" defaultValue={localDate()} min={order?.orderDate} required /></label>
           </> : <>
@@ -180,10 +194,10 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
           </>}
           <label>Notes<input name="notes" maxLength={1000} defaultValue={record?.notes || ''} /></label>
         </div>
-        {isReceipt ? order?.items.map(item => <fieldset className="procurement-line modal-fields" key={item.id}>
-          <legend>{item.productName} ({item.sku}) · {item.quantity} ordered</legend>
-          <label>Received quantity<input name={`received-${item.id}`} type="number" min="0.001" max={item.quantity} step="0.001" /></label>
-          <label>Accepted quantity<input name={`accepted-${item.id}`} type="number" min="0" max={item.quantity} step="0.001" placeholder="All received" /></label>
+        {isReceipt ? order?.items.filter(receiptLines).map(item => <fieldset className="procurement-line modal-fields" key={item.id}>
+          <legend>{item.productName} ({item.sku}) · {receiptLines(item).remaining} available to receive</legend>
+          <label>Received quantity<input name={`received-${item.id}`} type="number" min="0.001" max={receiptLines(item).remaining} step="0.001" /></label>
+          <label>Accepted quantity<input name={`accepted-${item.id}`} type="number" min="0" max={receiptLines(item).remaining} step="0.001" placeholder="All received" /></label>
         </fieldset>) : <>
           {lines.map((line, index) => <fieldset className="procurement-line modal-fields" key={line.key}>
             <legend>Item {index + 1}</legend>
@@ -201,7 +215,7 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="modal-actions">
         <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>{isDetails ? 'Close' : 'Back'}</button>
-        {!isDetails && <button className="primary-button" disabled={saving || (isForm && (!ready || (isReceipt && !order)))}>
+        {!isDetails && <button className="primary-button" disabled={saving || (isForm && (!ready || (isReceipt && (!order || !siteId))))}>
           {saving ? 'Saving…' : isForm ? 'Save draft' : action.label}
         </button>}
       </div>

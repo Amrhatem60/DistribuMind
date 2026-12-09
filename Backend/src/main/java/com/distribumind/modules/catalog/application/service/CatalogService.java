@@ -231,6 +231,7 @@ public class CatalogService {
                 request.weight(),
                 request.volume()
         );
+        product.verifyDispatchDimensions(Boolean.TRUE.equals(request.dispatchDimensionsVerified()));
 
         return toProduct(products.save(product));
     }
@@ -313,6 +314,7 @@ public class CatalogService {
                 request.weight(),
                 request.volume()
         );
+        product.verifyDispatchDimensions(Boolean.TRUE.equals(request.dispatchDimensionsVerified()));
 
         return toProduct(product);
     }
@@ -498,7 +500,8 @@ public class CatalogService {
                 product.getUnit().getName(),
                 product.getStatus(),
                 product.getWeight(),
-                product.getVolume()
+                product.getVolume(),
+                product.isDispatchDimensionsVerified()
         );
     }
 }

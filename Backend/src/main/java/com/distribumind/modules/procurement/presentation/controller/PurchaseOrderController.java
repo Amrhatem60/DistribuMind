@@ -28,9 +28,11 @@ import org.springframework.security.core.Authentication;
 @RestController
 @RequestMapping("/api/v1/purchase-orders")
 public class PurchaseOrderController {
+  private final com.distribumind.modules.procurement.application.service.ReceivingPlanService plans;
   private final PurchaseOrderService service;
 
-  public PurchaseOrderController(PurchaseOrderService service) {
+  public PurchaseOrderController(PurchaseOrderService service, com.distribumind.modules.procurement.application.service.ReceivingPlanService plans) {
+    this.plans=plans;
     this.service = service;
   }
 
@@ -58,6 +60,32 @@ public class PurchaseOrderController {
   @PreAuthorize("hasRole('PURCHASING')")
   public PurchaseOrderResponse update(@PathVariable UUID id, @Valid @RequestBody PurchaseOrderRequest request) {
     return service.update(id, request);
+  }
+
+  @GetMapping("/{id}/receiving-balances")
+  @PreAuthorize("hasRole('WAREHOUSE')")
+  public java.util.List<com.distribumind.modules.procurement.application.service.ReceivingPlanService.Balance> balances(@PathVariable UUID id) {
+    return plans.available(id);
+  }
+
+  @GetMapping("/{id}/receiving-plans")
+  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER')")
+  public java.util.List<com.distribumind.modules.procurement.application.service.ReceivingPlanService.Revision> plans(@PathVariable UUID id) {
+    return plans.history(id);
+  }
+
+  @PostMapping("/{id}/receiving-plans")
+  @PreAuthorize("hasRole('PURCHASING')")
+  @ResponseStatus(HttpStatus.CREATED)
+  public UUID propose(@PathVariable UUID id, @Valid @RequestBody com.distribumind.modules.procurement.application.service.ReceivingPlanService.Proposal proposal) {
+    return plans.propose(id,proposal);
+  }
+
+  @PostMapping("/{id}/receiving-plans/{revision}/approve")
+  @PreAuthorize("hasRole('MANAGER')")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void approvePlan(@PathVariable UUID id,@PathVariable UUID revision) {
+    plans.approveAmendment(id,revision);
   }
 
   @PostMapping("/{id}/submit")

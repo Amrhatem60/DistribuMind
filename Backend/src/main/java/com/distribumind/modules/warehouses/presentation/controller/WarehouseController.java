@@ -18,6 +18,13 @@ public class WarehouseController {
     @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse create(@Valid @RequestBody CreateWarehouseRequest r) { return service.create(r); }
     @GetMapping public List<WarehouseResponse> list() { return service.list(); }
+    @GetMapping("/assigned")
+    @PreAuthorize("hasAnyRole('PURCHASING','WAREHOUSE','DELIVERY_COORDINATOR')")
+    public List<WarehouseResponse> assigned() { return service.assignedWarehouses(); }
+
+    @GetMapping("/operational-options")
+    @PreAuthorize("hasAnyRole('SALES_REP','WAREHOUSE','MANAGER','FINANCE')")
+    public List<WarehouseService.SiteOption> options() { return service.operationalOptions(); }
     @GetMapping("/{id}") public WarehouseResponse get(@PathVariable UUID id) { return service.get(id); }
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
@@ -25,5 +32,7 @@ public class WarehouseController {
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse status(@PathVariable UUID id, @RequestParam boolean active) { return service.setActive(id, active); }
-    @GetMapping("/{id}/stock") public List<WarehouseStockResponse> stock(@PathVariable UUID id) { return service.getStock(id); }
+    @GetMapping("/{id}/stock")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','WAREHOUSE','FINANCE')")
+    public List<WarehouseStockResponse> stock(@PathVariable UUID id) { return service.getStock(id); }
 }

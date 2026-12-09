@@ -85,7 +85,7 @@ export function DeliveryPlansPage() {
             <button className="secondary-button small-button" onClick={() => open('view', plan)}>View</button>
             {coordinator && plan.status === 'PLANNED' &&
               <button className="secondary-button small-button" onClick={() => open('assign', plan)}>Assign</button>}
-            {(coordinator || manager) && plan.status === 'ASSIGNED' &&
+            {coordinator && plan.status === 'ASSIGNED' &&
               <button className="secondary-button small-button" onClick={() => open('dispatch', plan)}>Dispatch</button>}
             {coordinator && ['PLANNED', 'ASSIGNED'].includes(plan.status) &&
               <button className="secondary-button small-button" onClick={() => open('cancel', plan)}>Cancel</button>}
@@ -101,7 +101,7 @@ export function DeliveryPlansPage() {
         <button onClick={()=>changePage(page+1)} disabled={plans?.length!==pageSize}>Next</button>
       </div></div>
     </section></> : <p role="status">Your role does not have access to delivery plans.</p>}
-    {selection && <PlanDialog {...selection} options={options} optionsError={error} manager={manager}
+    {selection && <PlanDialog {...selection} options={options} optionsError={error}
       assignedDriver={driver && selection.plan?.driverId === user.id}
       openStop={stop => open('stop', selection.plan, stop)} onClose={() => setSelection(null)} onSaved={plan => {
         setSelection(null)
@@ -111,7 +111,7 @@ export function DeliveryPlansPage() {
   </div>
 }
 
-function PlanDialog({ action, plan, stop, options, optionsError, manager, assignedDriver, openStop, onClose, onSaved }) {
+function PlanDialog({ action, plan, stop, options, optionsError, assignedDriver, openStop, onClose, onSaved }) {
   const dialog = useRef(null)
   const [sequence, setSequence] = useState([])
   const [saving, setSaving] = useState(false)
@@ -142,7 +142,6 @@ function PlanDialog({ action, plan, stop, options, optionsError, manager, assign
     let method = 'POST'
     let body
     if (creating) { path = '/delivery-plans'; body = { ...fields, orderIds: sequence.map(order => order.id) } }
-    if (action === 'dispatch' && manager) body = { overrideReason: fields.overrideReason }
     if (action === 'complete') body = { deliveryCost: fields.deliveryCost || null }
     if (action === 'stop') {
       path = `/delivery-plans/${plan.id}/stops/${stop.id}`
@@ -187,9 +186,9 @@ function PlanDialog({ action, plan, stop, options, optionsError, manager, assign
         </li>)}</ol>
       </>}
       {viewing && <RouteOverview plan={plan} canUpdate={assignedDriver} onUpdate={openStop}/>}
-      {action === 'dispatch' && manager && <div className="modal-fields">
-        <label>Capacity override reason<input name="overrideReason" maxLength={1000} /></label>
-      </div>}
+      {action === 'dispatch' && <p className="procurement-note">
+        Dispatch checks the current verified load in kg and m³ against both vehicle limits.
+      </p>}
       {action === 'stop' && <div className="modal-fields">
         <label>Result<select name="result"><option value="DELIVERED">Delivered</option><option value="FAILED">Failed</option></select></label>
         <label>Proof reference<input name="proofReference" maxLength={180} /></label>

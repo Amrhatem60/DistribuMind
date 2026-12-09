@@ -1,4 +1,5 @@
 package com.distribumind.modules.sales.application.service;
+import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import static com.distribumind.modules.sales.presentation.dto.FulfilmentDtos.*;
 
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class FulfilmentService {
+    private final WarehouseAccess access;
     private final SalesOrderRepository orders;
     private final FulfilmentRepository fulfilments;
     private final SalesOrderReservationService reservations;
@@ -29,9 +31,10 @@ public class FulfilmentService {
     private final AuditService audit;
     private final CurrentUserFacade user;
 
-    public FulfilmentService(SalesOrderRepository orders, FulfilmentRepository fulfilments,
+    public FulfilmentService(WarehouseAccess access, SalesOrderRepository orders, FulfilmentRepository fulfilments,
                              SalesOrderReservationService reservations, InventoryFacade inventory,
                              DocumentNumberService numbers, AuditService audit, CurrentUserFacade user) {
+        this.access = access;
         this.orders = orders;
         this.fulfilments = fulfilments;
         this.reservations = reservations;
@@ -44,6 +47,7 @@ public class FulfilmentService {
     @Transactional
     public Fulfilment post(UUID orderId, UUID key, IssueRequest request) {
         var order = orders.find(orderId, true).orElseThrow(() -> new NotFoundException("Sales order not found"));
+        access.requireOperation(order.warehouseId(),"WAREHOUSE");
         var requested = new HashMap<UUID, BigDecimal>();
         for (IssueLine line : request.items()) {
             if (requested.putIfAbsent(line.orderItemId(), line.quantity()) != null) {

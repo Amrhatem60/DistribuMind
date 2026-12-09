@@ -43,11 +43,34 @@ public class ReturnRepository {
                 Map.of("customers", customers), mapper());
     }
 
-    public void create(UUID id, String number, UUID customer, UUID order, UUID invoice, String reason) {
+    public List<UUID> invoiceSites(UUID invoice) {
+        return jdbc.queryForList("SELECT warehouse_id FROM invoice_receiving_sites WHERE invoice_id=? ORDER BY warehouse_id",UUID.class,invoice);
+    }
+
+    public List<UUID> returnSites(UUID id) {
+        return jdbc.queryForList("SELECT warehouse_id FROM return_warehouse_sites WHERE return_id=? ORDER BY warehouse_id",UUID.class,id);
+    }
+
+    public UUID requester(UUID id) {
+        return jdbc.queryForObject("SELECT requested_by FROM returns WHERE id=?",UUID.class,id);
+    }
+
+    public List<ReturnRecord> visible(UUID actor,boolean enterprise,boolean sales,boolean warehouse) {
+        return jdbc.query("""
+                SELECT r.* FROM returns r JOIN customers c ON c.id=r.customer_id
+                WHERE ? OR (? AND c.sales_rep_id=?) OR (? AND EXISTS
+                  (SELECT 1 FROM return_warehouse_sites s WHERE s.return_id=r.id)
+                  AND NOT EXISTS (SELECT 1 FROM return_warehouse_sites s WHERE s.return_id=r.id
+                    AND NOT EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=s.warehouse_id)))
+                ORDER BY r.created_at DESC,r.id
+                """,mapper(),enterprise,sales,actor,warehouse,actor);
+    }
+
+    public void create(UUID id, String number, UUID customer, UUID order, UUID invoice, String reason,UUID requester) {
         jdbc.update("""
-                INSERT INTO returns(id, return_number, customer_id, sales_order_id, invoice_id, reason)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, id, number, customer, order, invoice, reason);
+                INSERT INTO returns(id, return_number, customer_id, sales_order_id, invoice_id, reason, requested_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, id, number, customer, order, invoice, reason,requester);
     }
 
     public void addItem(UUID id, UUID source, UUID product, UUID orderItem, BigDecimal quantity) {

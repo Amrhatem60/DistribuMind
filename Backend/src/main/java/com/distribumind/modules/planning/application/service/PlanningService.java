@@ -1,4 +1,5 @@
 package com.distribumind.modules.planning.application.service;
+import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import com.distribumind.shared.exception.ConflictException;
 import com.distribumind.shared.exception.NotFoundException;
@@ -15,8 +16,10 @@ import java.util.*;
 
 @Service
 public class PlanningService {
+    private final WarehouseAccess access;
     private final JdbcTemplate jdbc;
-    public PlanningService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public PlanningService(WarehouseAccess access, JdbcTemplate jdbc) {
+        this.access = access; this.jdbc = jdbc; }
 
     @Transactional
     public ReorderLevelResponse saveReorderLevel(ReorderLevelRequest request) {
@@ -24,6 +27,7 @@ public class PlanningService {
             throw new ConflictException("productId, warehouseId and a non-negative reorderLevel are required");
         if (request.targetQuantity() != null && request.targetQuantity().compareTo(request.reorderLevel()) < 0)
             throw new ConflictException("Target quantity must be at least the reorder level");
+        access.requireOperation(request.warehouseId(),"WAREHOUSE");
         if (jdbc.queryForObject("select count(*) from products where id=? and status='ACTIVE'", Integer.class, request.productId()) == 0)
             throw new NotFoundException("Active product not found");
         if (jdbc.queryForObject("select count(*) from warehouses where id=? and active=true", Integer.class, request.warehouseId()) == 0)
@@ -43,10 +47,10 @@ public class PlanningService {
                    COALESCE(b.quantity-b.reserved_qty,0) available
             FROM inventory_reorder_levels r
             LEFT JOIN stock_balances b ON b.product_id=r.product_id AND b.warehouse_id=r.warehouse_id
-            WHERE (CAST(? AS UUID) IS NULL OR r.product_id=?) AND (CAST(? AS UUID) IS NULL OR r.warehouse_id=?)
+            WHERE (CAST(? AS UUID) IS NULL OR r.product_id=?) AND (CAST(? AS UUID) IS NULL OR r.warehouse_id=?) AND (? OR EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=r.warehouse_id))
             ORDER BY r.warehouse_id,r.product_id
             """, (rs, n) -> reorderLevel(rs),
-            productId, productId, warehouseId, warehouseId);
+            productId, productId, warehouseId, warehouseId,access.hasRole("MANAGER"),access.actor());
     }
 
     @Transactional(readOnly = true)
@@ -82,7 +86,7 @@ public class PlanningService {
               FROM stock_movements sm
               WHERE sm.movement_type='ISSUE_OUT' AND sm.created_at >= (?::date::timestamp AT TIME ZONE 'Africa/Cairo')
                 AND sm.created_at < ((?::date + 1)::timestamp AT TIME ZONE 'Africa/Cairo')
-                AND (CAST(? AS UUID) IS NULL OR sm.warehouse_id=?)
+                AND (CAST(? AS UUID) IS NULL OR sm.warehouse_id=?) AND (? OR EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=sm.warehouse_id))
               GROUP BY sm.product_id,sm.warehouse_id
             ), invoiced AS (
               SELECT line.product_id, sale.warehouse_id, SUM(line.quantity) invoiced_units
@@ -90,7 +94,7 @@ public class PlanningService {
               JOIN sales_orders sale ON sale.id = invoice.sales_order_id
               WHERE invoice.issue_date BETWEEN ? AND ?
                 AND invoice.status IN ('ISSUED','UNPAID','PARTIALLY_PAID','PAID','OVERDUE')
-                AND (CAST(? AS UUID) IS NULL OR sale.warehouse_id=?)
+                AND (CAST(? AS UUID) IS NULL OR sale.warehouse_id=?) AND (? OR EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=sale.warehouse_id))
               GROUP BY line.product_id, sale.warehouse_id
             ), product_warehouse AS (
               SELECT product_id, warehouse_id FROM demand
@@ -113,6 +117,6 @@ public class PlanningService {
                     rs.getString("warehouse_name"),total,average,onHand,suggested,from,to,coverageDays,
                     "ISSUE_OUT stock movements are a demand proxy. Invoiced units are reported separately.",
                     rs.getBigDecimal("invoiced_units"));
-            }, from, to, warehouseId, warehouseId, from, to, warehouseId, warehouseId, limit);
+            }, from, to, warehouseId, warehouseId,access.hasRole("MANAGER"),access.actor(),from,to,warehouseId,warehouseId,access.hasRole("MANAGER"),access.actor(),limit);
     }
 }

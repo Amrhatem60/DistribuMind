@@ -22,6 +22,9 @@ public class PurchaseOrder {
  @Column(name="created_at",nullable=false,updatable=false) private Instant createdAt;
  @Column(name="updated_at",nullable=false) private Instant updatedAt;
  @OneToMany(mappedBy="purchaseOrder",cascade=CascadeType.ALL,orphanRemoval=true) private List<PurchaseOrderItem> items=new ArrayList<>();
+ @Column(name="prepared_by") private UUID preparedBy;
+ public UUID getPreparedBy() { return preparedBy; }
+ public void preparedBy(UUID actor) { preparedBy = actor; }
  protected PurchaseOrder(){}
  public PurchaseOrder(String number,Supplier supplier,LocalDate orderDate,LocalDate expectedDate,String notes){this.poNumber=number;this.supplier=supplier;this.orderDate=orderDate;this.expectedDeliveryDate=expectedDate;this.notes=notes;}
  @PrePersist void onCreate(){createdAt=Instant.now();updatedAt=createdAt;} @PreUpdate void onUpdate(){updatedAt=Instant.now();}

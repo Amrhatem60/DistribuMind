@@ -5,18 +5,23 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 @RestController @RequestMapping("/api/v1/inventory")
-public class InventoryController {private final InventoryService service;public InventoryController(InventoryService service){this.service=service;}
- @GetMapping("/balances") @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','SALES_REP','FINANCE')") public List<StockBalanceResponse> balances(@RequestParam(required=false) UUID productId,@RequestParam(required=false) UUID warehouseId){
-  List<StockBalanceResponse> balances=service.balances(productId,warehouseId);
-  if(!isSalesRepOnly())return balances;
-  return balances.stream().map(balance->new StockBalanceResponse(
-          balance.productId(),balance.warehouseId(),balance.quantity(),
-          balance.reservedQuantity(),balance.availableQuantity(),null,false)).toList();
+public class InventoryController {private final InventoryService service;
+ private final com.distribumind.modules.inventory.application.service.AdjustmentReviewService reviews;
+ public InventoryController(InventoryService service,com.distribumind.modules.inventory.application.service.AdjustmentReviewService reviews){this.service=service;this.reviews=reviews;}
+ @GetMapping("/balances") @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','SALES_REP','FINANCE')") public List<?> balances(@RequestParam(required=false) UUID productId,@RequestParam(required=false) UUID warehouseId){
+  return isSalesRepOnly() ? service.salesAvailability(productId,warehouseId) : service.balances(productId,warehouseId);
  }
  @GetMapping("/movements") @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE')") public Page<StockMovementResponse> movements(@RequestParam(required=false) UUID productId,@RequestParam(required=false) UUID warehouseId,Pageable pageable){return service.movements(productId,warehouseId,pageable);}
  @PostMapping("/adjustments")
- @PreAuthorize("hasAnyRole('WAREHOUSE','MANAGER')")
- public ResponseEntity<StockMovementResponse> adjust(@Valid @RequestBody AdjustmentRequest request){return ResponseEntity.status(HttpStatus.CREATED).body(service.adjust(request));}
+ @ResponseStatus(HttpStatus.CREATED)
+ @PreAuthorize("hasRole('WAREHOUSE')")
+ public UUID requestAdjustment(@Valid @RequestBody AdjustmentRequest request){return reviews.request(request);}
+ @GetMapping("/adjustments")
+ @PreAuthorize("hasRole('WAREHOUSE')")
+ public List<com.distribumind.modules.inventory.application.service.AdjustmentReviewService.Pending> adjustments(){return reviews.pending();}
+ @PostMapping("/adjustments/{id}/approve")
+ @PreAuthorize("hasRole('WAREHOUSE')")
+ public StockMovementResponse approveAdjustment(@PathVariable UUID id){return reviews.approve(id);}
  private boolean isSalesRepOnly(){
   Authentication authentication=SecurityContextHolder.getContext().getAuthentication();
   if(authentication==null||!authentication.isAuthenticated())return false;

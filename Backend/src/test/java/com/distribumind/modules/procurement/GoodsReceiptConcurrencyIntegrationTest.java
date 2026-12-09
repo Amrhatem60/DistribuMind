@@ -1,4 +1,5 @@
 package com.distribumind.modules.procurement;
+import com.distribumind.shared.integration.WarehouseFixture;
 
 import com.distribumind.modules.audit.application.service.AuditService;
 import com.distribumind.modules.auth.application.service.CurrentUserService;
@@ -37,7 +38,11 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.flyway.enabled=true"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({
+@Import({com.distribumind.modules.warehouses.application.service.WarehouseAccess.class,
+        com.distribumind.shared.approval.IndependentApproval.class,
+        com.fasterxml.jackson.databind.ObjectMapper.class,
+        com.distribumind.modules.procurement.application.service.ReceivingPlanService.class,
+
         GoodsReceiptService.class,
         InventoryService.class,
         AuditService.class,
@@ -127,6 +132,7 @@ class GoodsReceiptConcurrencyIntegrationTest {
 
     private boolean tryPost(UUID receiptId, CountDownLatch ready, CountDownLatch start)
             throws InterruptedException {
+        WarehouseFixture.login(staffEmail,"WAREHOUSE");
         ready.countDown();
         if (!start.await(5, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Timed out waiting to start concurrent receipt posts");
@@ -163,6 +169,7 @@ class GoodsReceiptConcurrencyIntegrationTest {
                 String.class, fixture.purchaseOrderId());
     }
 
+    private String staffEmail;
     private Fixture fixture(BigDecimal orderedQuantity) {
         UUID suffix = UUID.randomUUID();
         UUID unitId = UUID.randomUUID();
@@ -201,6 +208,13 @@ class GoodsReceiptConcurrencyIntegrationTest {
                 VALUES (?, ?, ?, ?, 1.0000, ?)
                 """, orderItemId, orderId, productId, orderedQuantity, orderedQuantity);
 
+        staffEmail = suffix+"@receiving.test";
+        UUID worker=WarehouseFixture.account(jdbc,staffEmail,"WAREHOUSE");
+        WarehouseFixture.term(jdbc,warehouseId,worker,true);
+        WarehouseFixture.login(staffEmail,"WAREHOUSE");
+        UUID plan=UUID.randomUUID();
+        jdbc.update("INSERT INTO receiving_plans(id,purchase_order_id,reason,state) VALUES (?,?,'Fixture','ACTIVE')",plan,orderId);
+        jdbc.update("INSERT INTO receiving_allocations VALUES (?,?,?,?)",plan,orderItemId,warehouseId,orderedQuantity);
         return new Fixture(orderId, orderItemId, warehouseId, productId);
     }
 

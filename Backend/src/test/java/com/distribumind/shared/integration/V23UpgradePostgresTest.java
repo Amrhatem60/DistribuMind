@@ -38,6 +38,9 @@ class V23UpgradePostgresTest {
         assertEquals(0, jdbc.queryForObject("""
                 SELECT count(*) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE r.name='DELIVERY_COORDINATOR'
                 """, Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM products WHERE dispatch_dimensions_verified", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM vehicles WHERE volume_capacity_m3 IS NOT NULL", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM delivery_stops WHERE load_volume_m3 IS NOT NULL", Integer.class));
         assertTrue(flyway().load().validateWithResult().validationSuccessful);
     }
 
@@ -51,13 +54,23 @@ class V23UpgradePostgresTest {
         var tables = jdbc.queryForList("""
                 SELECT tablename FROM pg_tables WHERE schemaname=current_schema()
                   AND tablename NOT IN ('flyway_schema_history','assistant_conversations','assistant_messages',
-                      'assistant_requests','assistant_usage_events','registration_rate_windows')
+                      'assistant_requests','assistant_usage_events','registration_rate_windows','operation_reviews','warehouse_assignments','receiving_plans','receiving_allocations')
                 ORDER BY tablename
                 """, String.class);
         for (String table : tables) {
             if (!table.matches("[a-z_]+")) throw new IllegalStateException("Unexpected fixture table");
             String predicate = table.equals("roles") ? " WHERE t.name <> 'DELIVERY_COORDINATOR'" : "";
-            String row = table.equals("scenarios") ? "(to_jsonb(t) - 'ai_summary_source')" : "to_jsonb(t)";
+            String row = switch(table) {
+                case "scenarios" -> "(to_jsonb(t) - 'ai_summary_source')";
+                case "warehouses" -> "(to_jsonb(t) - 'operational_active')";
+                case "purchase_orders" -> "(to_jsonb(t) - 'prepared_by')";
+                case "returns" -> "(to_jsonb(t) - 'requested_by')";
+                case "goods_receipts" -> "(to_jsonb(t) - 'receiving_plan_id')";
+                case "products" -> "(to_jsonb(t) - 'dispatch_dimensions_verified')";
+                case "vehicles" -> "(to_jsonb(t) - 'volume_capacity_m3')";
+                case "delivery_stops" -> "(to_jsonb(t) - 'load_volume_m3')";
+                default -> "to_jsonb(t)";
+            };
             snapshot.put(table, jdbc.queryForObject(
                     "SELECT coalesce(jsonb_agg(" + row + " ORDER BY " + row + "::text)::text,'[]') FROM " + table + " t" + predicate,
                     String.class));
