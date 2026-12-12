@@ -37,7 +37,7 @@ public class SalesOrderRepository {
                 SELECT o.* FROM sales_orders o JOIN customers c ON c.id=o.customer_id
                 WHERE (? OR (? AND c.sales_rep_id=?) OR (? AND EXISTS (SELECT 1 FROM current_warehouse_assignments a
                          WHERE a.user_id=? AND a.warehouse_id=o.warehouse_id)))
-                  AND (NOT ? OR o.status IN ('CONFIRMED','PARTIALLY_FULFILLED','FULFILLED'))
+                  AND (NOT ? OR o.status IN ('CONFIRMED','PARTIALLY_FULFILLED','FULFILLED','SHORT_CLOSED'))
                 ORDER BY o.created_at DESC,o.id LIMIT ? OFFSET ?
                 """,ORDER,enterprise,sales,actor,warehouse,actor,queue,size,(long)page*size);
     }

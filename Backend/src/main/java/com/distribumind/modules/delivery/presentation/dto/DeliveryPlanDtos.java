@@ -16,7 +16,7 @@ public final class DeliveryPlanDtos {
 
     public record Driver(UUID id, String name) {}
     public record PlanRequest(@NotNull LocalDate plannedDate, @NotNull UUID vehicleId,
-                              @NotNull UUID driverId, @NotEmpty List<@NotNull UUID> orderIds) {}
+                              @NotNull UUID driverId, @NotEmpty List<@NotNull UUID> shipmentIds) {}
     public record StopUpdate(@NotNull StopResult result, @Size(max = 180) String proofReference) {}
     public record CompletionRequest(@DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal deliveryCost) {}
     public enum StopResult { DELIVERED, FAILED }
@@ -25,5 +25,5 @@ public final class DeliveryPlanDtos {
                        UUID driverId, String driverName, String status, BigDecimal capacity, String capacityUnit,
                        Instant dispatchedAt, Instant completedAt, List<Stop> stops, BigDecimal deliveryCost) {}
     public record Stop(UUID id, UUID orderId, int sequence, String address, String status, BigDecimal loadKg,
-                       Instant deliveredAt, Instant failedAt, String proofReference) {}
+                       Instant deliveredAt, Instant failedAt, String proofReference, UUID shipmentId, UUID fulfilmentId) {}
 }

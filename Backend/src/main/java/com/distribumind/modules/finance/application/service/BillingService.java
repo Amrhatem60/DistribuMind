@@ -6,8 +6,11 @@ import com.distribumind.modules.audit.application.service.AuditService;
 import com.distribumind.modules.auth.api.CurrentUserFacade;
 import com.distribumind.modules.customers.application.service.CustomerService;
 import com.distribumind.modules.finance.infrastructure.persistence.BillingRepository;
+import com.distribumind.modules.finance.infrastructure.persistence.SettlementRepository;
 import com.distribumind.modules.finance.api.ReturnBilling;
 import com.distribumind.modules.sales.api.SalesBilling;
+import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
+import com.distribumind.shared.approval.IndependentApproval;
 import com.distribumind.shared.document.DocumentNumberService;
 import com.distribumind.shared.exception.ConflictException;
 import com.distribumind.shared.exception.NotFoundException;
@@ -28,21 +31,29 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class BillingService implements ReturnBilling {
+    private static final String AR_CORRECTION = "SALES_AR_CORRECTION";
     private final BillingRepository billing;
     private final SalesBilling sales;
     private final CustomerService customers;
     private final DocumentNumberService numbers;
     private final AuditService audit;
     private final CurrentUserFacade user;
+    private final WarehouseAccess access;
+    private final IndependentApproval reviews;
+    private final SettlementRepository settlements;
 
     public BillingService(BillingRepository billing, SalesBilling sales, CustomerService customers,
-                          DocumentNumberService numbers, AuditService audit, CurrentUserFacade user) {
+                          DocumentNumberService numbers, AuditService audit, CurrentUserFacade user, WarehouseAccess access,
+                          IndependentApproval reviews, SettlementRepository settlements) {
         this.billing = billing;
         this.sales = sales;
         this.customers = customers;
         this.numbers = numbers;
         this.audit = audit;
         this.user = user;
+        this.access = access;
+        this.reviews = reviews;
+        this.settlements = settlements;
     }
 
     @Transactional(readOnly = true)
@@ -65,11 +76,15 @@ public class BillingService implements ReturnBilling {
     }
 
     public InvoiceDetail createInvoice(InvoiceRequest request) {
+        access.lockActiveRole("FINANCE");
         var order = sales.read(request.salesOrderId(), true);
         var selected = new HashSet<>(request.fulfilmentIds());
         var items = order.items().stream().filter(item -> selected.contains(item.fulfilmentId())).toList();
         if (items.stream().map(SalesBilling.BillableLine::fulfilmentId).distinct().count() != selected.size()) {
             throw new ConflictException("Every selected fulfilment must be posted against this sales order");
+        }
+        if (!selected.stream().allMatch(sales::delivered)) {
+            throw new ConflictException("Invoice held until the selected shipments have verified delivery proof");
         }
         for (var item : items) {
             if (billing.fulfilmentAlreadyBilled(item.id())) {
@@ -79,7 +94,7 @@ public class BillingService implements ReturnBilling {
         List<InvoiceLine> lines = items.stream().map(this::priceInvoiceLine).toList();
         BigDecimal total = lines.stream().map(InvoiceLine::total).reduce(BigDecimal.ZERO, BigDecimal::add);
         LocalDate today = businessDate();
-        int terms = customers.getForOrdering(order.customerId()).paymentTermsDays();
+        int terms = order.termsDays() == null ? customers.getForOrdering(order.customerId()).paymentTermsDays() : order.termsDays();
         UUID id = UUID.randomUUID();
         billing.createInvoice(id, numbers.next("INVOICE", "INV", today), order.customerId(),
                 request.salesOrderId(), today, today.plusDays(terms), total, lines);
@@ -87,23 +102,36 @@ public class BillingService implements ReturnBilling {
     }
 
     public InvoiceDetail issue(UUID id) {
+        access.lockActiveRole("FINANCE");
+        var customer = customers.lockForOrdering(findInvoice(id, false).customerId());
         var invoice = findInvoice(id, true);
+        if (List.of("UNPAID", "PARTIALLY_PAID", "PAID", "OVERDUE").contains(invoice.status())) return detail(invoice);
         if (!"DRAFT".equals(invoice.status())) throw new ConflictException("Only a draft invoice can be issued");
         applyInvoicedQuantity(invoice, false);
         LocalDate today = businessDate();
-        int terms = customers.getForOrdering(invoice.customerId()).paymentTermsDays();
+        Integer capturedTerms = sales.read(invoice.salesOrderId(), false).termsDays();
+        int terms = capturedTerms == null ? customer.paymentTermsDays() : capturedTerms;
         billing.issue(id, today, today.plusDays(terms), invoice.total().signum() == 0 ? "PAID" : "UNPAID");
+        if (invoice.total().signum() > 0) {
+            billing.prepaidForOrder(invoice.salesOrderId()).ifPresent(prepaid -> {
+                if (prepaid.remaining().compareTo(invoice.total()) < 0) {
+                    throw new ConflictException("Committed prepaid funds no longer cover the delivered invoice");
+                }
+                settlements.post(UUID.randomUUID(), id, prepaid.paymentId(), null, invoice.total(),
+                        actor(), null, invoice.salesOrderId());
+                billing.refreshSettlement(id);
+            });
+        }
         record("INVOICE_ISSUED", "INVOICE", id, "Invoice " + invoice.number() + " issued");
         return detail(findInvoice(id, false));
     }
 
     public InvoiceDetail voidInvoice(UUID id, String reason) {
+        access.lockActiveRole("FINANCE");
+        customers.lockForOrdering(findInvoice(id, false).customerId());
         var invoice = findInvoice(id, true);
-        if ("VOID".equals(invoice.status()) || invoice.allocated().signum() != 0
-                || invoice.approvedCredits().signum() != 0) {
-            throw new ConflictException("An invoice with payments or approved credits cannot be voided");
-        }
-        if (!"DRAFT".equals(invoice.status())) applyInvoicedQuantity(invoice, true);
+        if ("VOID".equals(invoice.status())) return detail(invoice);
+        if (!"DRAFT".equals(invoice.status())) throw new ConflictException("Request independent Finance correction for a posted invoice");
         billing.voidInvoice(id);
         record("INVOICE_VOIDED", "INVOICE", id, reason.strip());
         return detail(findInvoice(id, false));
@@ -120,6 +148,8 @@ public class BillingService implements ReturnBilling {
     }
 
     public Payment recordPayment(UUID key, PaymentRequest request) {
+        access.lockActiveRole("FINANCE");
+        customers.lockForOrdering(request.customerId());
         var previous = billing.payment(key);
         if (previous.isPresent()) return requireSamePayment(previous.get(), request);
         List<Allocation> allocations = request.allocations().stream().sorted(Comparator.comparing(Allocation::invoiceId)).toList();
@@ -134,8 +164,8 @@ public class BillingService implements ReturnBilling {
         }
         previous = billing.payment(key);
         if (previous.isPresent()) return requireSamePayment(previous.get(), request);
-        if (allocated.compareTo(request.amount()) != 0) {
-            throw new ConflictException("Allocate the full payment amount to open invoices");
+        if (allocated.compareTo(request.amount()) > 0) {
+            throw new ConflictException("Allocations exceed the recorded payment amount");
         }
         for (Allocation allocation : allocations) {
             var invoice = byInvoice.get(allocation.invoiceId());
@@ -147,8 +177,131 @@ public class BillingService implements ReturnBilling {
         String number = numbers.next("PAYMENT", "PAY", request.paymentDate());
         billing.createPayment(key, number, request);
         allocations.forEach(allocation -> billing.recordAllocation(key, byInvoice.get(allocation.invoiceId()), allocation.amount()));
-        record("PAYMENT_ALLOCATED", "PAYMENT", key, "Payment " + number + " allocated");
+        record("PAYMENT_RECORDED", "PAYMENT", key, "Payment " + number + " recorded");
         return payment(key);
+    }
+
+    public Settlement applyPayment(UUID key, UUID paymentId, Allocation allocation) {
+        access.lockActiveRole("FINANCE");
+        var payment = payment(paymentId);
+        customers.lockForOrdering(payment.customerId());
+        var invoice = findInvoice(allocation.invoiceId(), true);
+        requireSameCustomer(payment.customerId(), invoice);
+        var replay = findSettlementReplay(key, paymentId, null, allocation);
+        if (replay != null) return replay;
+        billing.requireAvailable(paymentId, payment.customerId(), allocation.amount());
+        return applyValue(key, invoice, paymentId, null, allocation.amount());
+    }
+
+    public Settlement applyCredit(UUID key, UUID creditId, Allocation allocation) {
+        access.lockActiveRole("FINANCE");
+        var credit = settlements.credit(creditId).orElseThrow(() -> new NotFoundException("Customer credit not found"));
+        customers.lockForOrdering(credit.customerId());
+        var invoice = findInvoice(allocation.invoiceId(), true);
+        requireSameCustomer(credit.customerId(), invoice);
+        var replay = findSettlementReplay(key, null, creditId, allocation);
+        if (replay != null) return replay;
+        var current = settlements.credit(creditId).orElseThrow();
+        if (allocation.amount().compareTo(current.remaining()) > 0) throw new ConflictException("Allocation exceeds remaining customer credit");
+        return applyValue(key, invoice, null, creditId, allocation.amount());
+    }
+
+    @Transactional(readOnly = true)
+    public List<CustomerCredit> customerCredits(UUID customerId) {
+        return settlements.credits(customerId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Correction> corrections(UUID invoiceId) {
+        return settlements.corrections(invoiceId);
+    }
+
+    public Correction requestCorrection(UUID key, UUID invoiceId, CorrectionRequest request) {
+        access.lockActiveRole("FINANCE");
+        customers.lockForOrdering(findInvoice(invoiceId, false).customerId());
+        var invoice = findInvoice(invoiceId, true);
+        var prior = settlements.correction(key);
+        if (prior.isPresent()) {
+            var correction = prior.get();
+            if (!correction.invoiceId().equals(invoiceId)
+                    || !java.util.Objects.equals(correction.paymentAllocationId(), request.paymentAllocationId())
+                    || !correction.reason().equals(request.reason().strip()) || !reviews.requester(AR_CORRECTION, key).equals(actor())) {
+                throw new ConflictException("This key was used for different correction evidence");
+            }
+            return correction;
+        }
+        requireCorrectionEligible(invoice, request.paymentAllocationId());
+        var proposal = new Correction(key, invoice.customerId(), invoiceId, request.paymentAllocationId(),
+                billing.version(invoiceId), request.reason().strip(), false);
+        settlements.propose(proposal);
+        reviews.request(AR_CORRECTION, key, "FINANCE", null, correctionMaterial(proposal));
+        record("AR_CORRECTION_REQUESTED", "INVOICE", invoiceId, request.reason().strip());
+        return proposal;
+    }
+
+    public Correction approveCorrection(UUID invoiceId, UUID key) {
+        access.lockActiveRole("FINANCE");
+        customers.lockForOrdering(findInvoice(invoiceId, false).customerId());
+        var invoice = findInvoice(invoiceId, true);
+        var proposal = settlements.correction(key).filter(row -> row.invoiceId().equals(invoiceId))
+                .orElseThrow(() -> new NotFoundException("Financial correction not found"));
+        if (reviews.requester(AR_CORRECTION, key).equals(actor())) throw new ConflictException("Independent Finance review is required");
+        if (proposal.applied()) return proposal;
+        if (billing.version(invoiceId) != proposal.observedVersion()) throw new ConflictException("Invoice changed after correction request");
+        requireCorrectionEligible(invoice, proposal.paymentAllocationId());
+        reviews.approve(AR_CORRECTION, key, "FINANCE", correctionMaterial(proposal));
+        if (proposal.paymentAllocationId() == null) {
+            applyInvoicedQuantity(invoice, true);
+            billing.voidInvoice(invoiceId);
+        } else {
+            var original = settlements.reversible(proposal.paymentAllocationId(), invoiceId).orElseThrow();
+            settlements.post(key, invoiceId, original.paymentId(), null, original.amount().negate(), actor(), original.id(), null);
+            billing.refreshSettlement(invoiceId);
+        }
+        settlements.markCorrected(key);
+        record("AR_CORRECTION_APPLIED", "INVOICE", invoiceId, proposal.reason());
+        return settlements.correction(key).orElseThrow();
+    }
+
+    private void requireCorrectionEligible(Invoice invoice, UUID allocationId) {
+        if (List.of("DRAFT", "VOID").contains(invoice.status())) throw new ConflictException("A posted invoice is required");
+        if (allocationId != null) {
+            if (settlements.reversible(allocationId, invoice.id()).isEmpty()) {
+                throw new ConflictException("Choose an eligible, unreversed payment settlement");
+            }
+        } else if (invoice.allocated().signum() != 0 || invoice.approvedCredits().signum() != 0 || billing.hasReturnClaims(invoice.id())) {
+            throw new ConflictException("The invoice has settlement or return activity requiring reconciliation");
+        }
+    }
+
+    private List<Object> correctionMaterial(Correction proposal) {
+        return List.of(proposal.invoiceId(), proposal.customerId(), proposal.observedVersion(),
+                java.util.Objects.toString(proposal.paymentAllocationId(), ""), proposal.reason());
+    }
+
+    private Settlement findSettlementReplay(UUID key, UUID payment, UUID credit, Allocation requested) {
+        return settlements.find(key).map(prior -> {
+            if (!java.util.Objects.equals(payment, prior.paymentId()) || !java.util.Objects.equals(credit, prior.creditNoteId())
+                    || !requested.invoiceId().equals(prior.invoiceId()) || requested.amount().compareTo(prior.amount()) != 0
+                    || prior.prepaidOrderId() != null) {
+                throw new ConflictException("This key was used for a different settlement");
+            }
+            return prior;
+        }).orElse(null);
+    }
+
+    private Settlement applyValue(UUID key, Invoice invoice, UUID payment, UUID credit, BigDecimal amount) {
+        if (amount.signum() <= 0 || amount.compareTo(invoice.outstanding()) > 0) {
+            throw new ConflictException("Allocation exceeds the eligible outstanding balance");
+        }
+        var posted = settlements.post(key, invoice.id(), payment, credit, amount, actor(), null, null);
+        billing.refreshSettlement(invoice.id());
+        record("AR_SETTLEMENT_POSTED", "INVOICE", invoice.id(), amount.toPlainString());
+        return posted;
+    }
+
+    private void requireSameCustomer(UUID customer, Invoice invoice) {
+        if (!customer.equals(invoice.customerId())) throw new ConflictException("Invoice belongs to a different customer");
     }
 
     @Override
@@ -179,23 +332,28 @@ public class BillingService implements ReturnBilling {
 
     @Override
     public void creditReturn(UUID invoiceId, UUID returnId, BigDecimal amount) {
+        access.lockActiveRole("FINANCE");
+        customers.lockForOrdering(findInvoice(invoiceId, false).customerId());
         var invoice = findInvoice(invoiceId, true);
         String number = numbers.next("CREDIT_NOTE", "CN", businessDate());
-        billing.createCreditNote(number, invoiceId, returnId, amount);
-        String status = amount.compareTo(invoice.outstanding()) >= 0 ? "PAID" : "PARTIALLY_PAID";
-        billing.updateCreditStatus(invoiceId, status);
+        UUID note = billing.createCreditNote(number, invoiceId, returnId, amount);
+        settlements.manageCredit(note);
+        BigDecimal applied = amount.min(invoice.outstanding());
+        if (applied.signum() > 0) settlements.post(UUID.randomUUID(), invoiceId, null, note, applied, actor(), null, null);
+        billing.refreshSettlement(invoiceId);
         record("CREDIT_NOTE_APPROVED", "INVOICE", invoiceId, "Credit note " + number + " approved");
     }
 
     private Payment requireSamePayment(Payment prior, PaymentRequest request) {
         var amounts = request.allocations().stream().collect(Collectors.groupingBy(Allocation::invoiceId));
+        var initial = billing.initialAllocations(prior.id());
         boolean matches = prior.customerId().equals(request.customerId())
                 && prior.paymentDate().equals(request.paymentDate())
                 && prior.amount().compareTo(request.amount()) == 0
                 && prior.method().equals(request.method().name())
                 && java.util.Objects.equals(prior.reference(), request.reference() == null ? null : request.reference().strip())
-                && prior.allocations().size() == request.allocations().size()
-                && prior.allocations().stream().allMatch(allocation -> {
+                && initial.size() == request.allocations().size()
+                && initial.stream().allMatch(allocation -> {
                     var requested = amounts.get(allocation.invoiceId());
                     return requested != null && requested.size() == 1
                             && requested.get(0).amount().compareTo(allocation.amount()) == 0;
@@ -225,6 +383,9 @@ public class BillingService implements ReturnBilling {
         for (InvoiceLine line : billing.invoiceLines(invoice.id())) {
             var source = posted.get(line.fulfilmentItemId());
             if (source == null) throw new ConflictException("Invoice line has no posted fulfilment source");
+            if (!reversing && !sales.delivered(source.fulfilmentId())) {
+                throw new ConflictException("Invoice held until the shipment has verified delivery proof");
+            }
             sales.applyInvoicedQuantity(source.orderItemId(), reversing ? line.quantity().negate() : line.quantity());
         }
     }

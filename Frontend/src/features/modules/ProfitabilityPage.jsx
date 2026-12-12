@@ -40,13 +40,16 @@ export function ProfitabilityPage() {
         <div className="module-summary">
           <div><div><small>Invoiced sales</small><b>{amount(report.invoicedSales)}</b></div></div>
           <div><div><small>Cost of goods</small><b>{amount(report.costOfGoods)}</b></div></div>
-          <div><div><small>Gross profit</small><b>{amount(report.grossProfit)}</b></div></div>
+          <div><div><small>Gross profit before returns</small><b>{amount(report.grossProfit)}</b></div></div>
           <div><div><small>Gross margin</small><b>{report.grossMarginPercent == null ? '—' : `${report.grossMarginPercent}%`}</b></div></div>
         </div>
         {report.linesWithoutCost > 0 && <p className="procurement-note">
           Cost is unknown for {report.linesWithoutCost} invoice {report.linesWithoutCost === 1 ? 'line' : 'lines'}.
         </p>}
         <p className="procurement-note">Recorded delivery cost {amount(report.recordedDeliveryCost)} · Approved return credits {amount(report.approvedReturnCredits)}</p>
+        <p className="procurement-note">Restored sellable cost {amount(report.restoredSellableCost)} · Gross after posted returns {amount(report.grossAfterPostedReturns)}</p>
+        {report.returnsWithoutCapturedCost > 0 && <p className="procurement-note">Some historical returns lack captured restock value.</p>}
+        {report.damagedCustodyLines > 0 && <p className="procurement-note">Damaged stock remains in custody pending valuation and disposition.</p>}
         <section className="panel module-panel" aria-label="Product profitability">
           <div className="table-scroll"><table className="data-table">
             <thead><tr>{['Product', 'Discounts', 'Invoiced sales', 'Cost of goods', 'Gross profit'].map(label =>

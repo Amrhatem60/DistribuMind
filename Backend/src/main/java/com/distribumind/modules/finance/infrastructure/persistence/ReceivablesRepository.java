@@ -23,13 +23,13 @@ public class ReceivablesRepository {
                 FROM invoices invoice
                 LEFT JOIN LATERAL (
                     SELECT SUM(allocation.allocated_amount) AS allocated
-                    FROM payment_allocations allocation
+                    FROM sales_ar_payment_totals allocation
                     JOIN payments payment ON payment.id = allocation.payment_id
                     WHERE allocation.invoice_id = invoice.id AND payment.status = 'RECORDED'
                 ) payment ON TRUE
                 LEFT JOIN LATERAL (
-                    SELECT SUM(amount) AS approved FROM credit_notes
-                    WHERE invoice_id = invoice.id AND status = 'APPROVED'
+                    SELECT SUM(applied) AS approved FROM sales_ar_credit_totals
+                    WHERE invoice_id = invoice.id
                 ) credit ON TRUE
                 WHERE invoice.customer_id = ?
                   AND invoice.status IN ('ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'OVERDUE')

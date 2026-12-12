@@ -80,6 +80,45 @@ public class BillingController {
         return billing.recordPayment(key, request);
     }
 
+    @PostMapping("/payments/{id}/allocations")
+    @PreAuthorize("hasRole('FINANCE')")
+    public Settlement allocatePayment(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key,
+                                      @Valid @RequestBody Allocation request) {
+        return billing.applyPayment(key, id, request);
+    }
+
+    @GetMapping("/customers/{id}/credits")
+    @PreAuthorize("hasRole('FINANCE')")
+    public List<CustomerCredit> credits(@PathVariable UUID id) {
+        return billing.customerCredits(id);
+    }
+
+    @PostMapping("/customer-credits/{id}/allocations")
+    @PreAuthorize("hasRole('FINANCE')")
+    public Settlement allocateCredit(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key,
+                                     @Valid @RequestBody Allocation request) {
+        return billing.applyCredit(key, id, request);
+    }
+
+    @GetMapping("/invoices/{id}/corrections")
+    @PreAuthorize("hasRole('FINANCE')")
+    public List<Correction> corrections(@PathVariable UUID id) {
+        return billing.corrections(id);
+    }
+
+    @PostMapping("/invoices/{id}/corrections")
+    @PreAuthorize("hasRole('FINANCE')")
+    public Correction requestCorrection(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key,
+                                        @Valid @RequestBody CorrectionRequest request) {
+        return billing.requestCorrection(key, id, request);
+    }
+
+    @PostMapping("/invoices/{id}/corrections/{correctionId}/approve")
+    @PreAuthorize("hasRole('FINANCE')")
+    public Correction approveCorrection(@PathVariable UUID id, @PathVariable UUID correctionId) {
+        return billing.approveCorrection(id, correctionId);
+    }
+
     private boolean scoped(Authentication auth) {
         return auth.getAuthorities().stream().noneMatch(authority ->
                 authority.getAuthority().equals("ROLE_MANAGER") || authority.getAuthority().equals("ROLE_FINANCE"));

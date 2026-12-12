@@ -25,6 +25,14 @@ Use shared navigation, forms, tables, spacing, icons, controls and states across
 | AI workspace and quick assistant | Same components, typography and palette as the rest of the product. Show operating mode, approvals, execution state and data provenance clearly. |
 | Business documents | Modern corporate layout, company branding, Arabic/English templates, white A4 printing where applicable, and ink-saving output. Historical issues preserve their own branding, data and template snapshot. Present final production templates to the owner for approval before release. |
 
+## Phase 3.0-E academic interface requirements
+
+- **Passwordless sign-in and registration.** Use the existing Corporate Premium layout and a clean four-box OTP presentation, with a clearly labeled email-or-phone step, accessible labels, keyboard and paste support, and expiry, retry and resend states. Make the isolated Mock OTP mode unmistakable. Present the final authentication designs to the owner before implementation.
+- **Notification Management.** Show the targeting method, audience preview and deduplicated recipients before confirmation, then title, priority and delivery history. Restrict management to ADMIN and SUPER_ADMIN. Present notifications and read/unread status through the standard interface for ordinary users.
+- **Products and stock.** Keep the description visible in product create, edit, list and details. Separate sellable, reserved and available quantities and use a scoped warehouse breakdown. Label held, non-sellable and in-transit values clearly. Apply existing accessible loading, empty and unavailable presentations.
+- **KPI navigation.** Use accessible links or buttons on actionable cards, with clear destination and matching scope/filter. Show stock alerts at SKU and warehouse level, distinguishing low, out, held and unknown values.
+- **Purchase Order details.** Use separate order summary, line details and receiving sections. Show quantities, unit cost, subtotal, receiving progress, remaining supplier commitment and warehouse receiving authority as distinct values. Place corrections and replacements in a labeled expandable section. Review problematic separators, encoding and similar dialogs without changing the underlying rules.
+
 ## Personnel card
 
 Vertical, double-sided, **54 × 85.6 mm**. Display company branding, approved photo, name, job title, internal code, branch and validity. Place QR verification on the back. National identity numbers stay off the printed card and out of QR verification. Review actual-size printing, two-sided alignment, Arabic/English rendering and the final template before release.

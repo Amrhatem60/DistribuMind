@@ -3,12 +3,14 @@ import { useOutletContext } from 'react-router-dom'
 import { apiRequest, listAllPages } from '../../services/api'
 
 const titles = { new: 'New sales order', edit: 'Edit draft', view: 'Sales order', confirm: 'Confirm order',
-  cancel: 'Cancel order', fulfil: 'Post fulfilment', history: 'Fulfilment history' }
+  cancel: 'Cancel order', fulfil: 'Record pick', history: 'Shipments', 'close-remainder': 'Close unshipped remainder',
+  creditRequest: 'Request credit exception', creditApproval: 'Review credit exception' }
 const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EGP' })
 
 export function SalesOrdersPage({ fulfilmentMode = false }) {
   const roles = useOutletContext()?.roles || []
   const manager = roles.includes('MANAGER')
+  const finance = roles.includes('FINANCE')
   const canWrite = !fulfilmentMode && (manager || roles.includes('SALES_REP'))
   const canFulfil = fulfilmentMode && roles.includes('WAREHOUSE')
   const canRead = manager || roles.some(role => ['WAREHOUSE', 'FINANCE', 'DELIVERY_COORDINATOR', 'SALES_REP'].includes(role))
@@ -52,7 +54,14 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
         id ? apiRequest(`/sales-orders/${id}`) : null,
         action === 'history' ? apiRequest(`/sales-orders/${id}/fulfilments`) : [],
       ])
-      setOperation({ action, detail, history })
+      const cash = detail?.order.paymentType === 'CASH'
+      const [requests, payments, shipments] = await Promise.all([
+        (action === 'creditApproval' || (action === 'confirm' && !cash))
+          ? apiRequest(`/sales-orders/${id}/credit-exceptions`) : [],
+        action === 'confirm' && cash ? apiRequest(`/sales-orders/${id}/prepayments`) : [],
+        action === 'history' ? apiRequest(`/sales-orders/${id}/shipments`) : [],
+      ])
+      setOperation({ action, detail, history, requests, payments, shipments })
     } catch (cause) { setError(cause.message) }
     finally { setOpening(false) }
   }
@@ -60,7 +69,7 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
   return <div className="page-enter">
     <div className="page-heading">
       <div><h1>{fulfilmentMode ? 'Fulfilment' : 'Sales Orders'}</h1>
-        <p>{fulfilmentMode ? 'Issue stock against confirmed sales orders.' : 'Price orders, review stock and credit, and confirm customer commitments.'}</p></div>
+        <p>{fulfilmentMode ? 'Pick reserved stock and pack shipments for dispatch.' : 'Price orders, review stock and credit, and confirm customer commitments.'}</p></div>
       {canWrite && <button className="primary-button" onClick={() => open('new')} disabled={opening}>New sales order</button>}
     </div>
     {canRead ? <section className="panel module-panel">
@@ -75,15 +84,25 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
           <td>{row.status.replaceAll('_', ' ')}</td>
           <td><div className="toolbar-actions">
             <button className="secondary-button small-button" onClick={() => open(fulfilmentMode ? 'history' : 'view', row.id)} disabled={opening}>
-              {fulfilmentMode ? 'History' : 'View'}</button>
-            {canFulfil && row.status !== 'FULFILLED' &&
-              <button className="secondary-button small-button" onClick={() => open('fulfil', row.id)} disabled={opening}>Post fulfilment</button>}
+              {fulfilmentMode ? 'Shipments' : 'View'}</button>
+            {canFulfil && ['CONFIRMED', 'PARTIALLY_FULFILLED'].includes(row.status) &&
+              <button className="secondary-button small-button" onClick={() => open('fulfil', row.id)} disabled={opening}>Record pick</button>}
             {canWrite && row.status === 'DRAFT' && <>
               <button className="secondary-button small-button" onClick={() => open('edit', row.id)} disabled={opening}>Edit draft</button>
               <button className="secondary-button small-button" onClick={() => open('confirm', row.id)} disabled={opening}>Confirm</button>
+              {row.paymentType === 'CREDIT' &&
+                <button className="secondary-button small-button" onClick={() => open('creditRequest', row.id)} disabled={opening}>
+                  Request credit exception
+                </button>}
             </>}
+            {!fulfilmentMode && finance && row.status === 'DRAFT' && row.paymentType === 'CREDIT' &&
+              <button className="secondary-button small-button" onClick={() => open('creditApproval', row.id)} disabled={opening}>
+                Review credit exception
+              </button>}
             {canWrite && ['DRAFT', 'CONFIRMED'].includes(row.status) &&
               <button className="secondary-button small-button" onClick={() => open('cancel', row.id)} disabled={opening}>Cancel order</button>}
+            {canWrite && row.status === 'PARTIALLY_FULFILLED' &&
+              <button className="secondary-button small-button" onClick={() => open('close-remainder', row.id)} disabled={opening}>Close remainder</button>}
           </div></td>
         </tr>) : <tr><td className="empty-cell" colSpan={7}>
           {error ? 'Unable to load sales orders.' : records ? 'No sales orders found.' : 'Loading sales orders…'}
@@ -95,23 +114,24 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
           <button disabled={records?.length !== 20} onClick={() => setPage(value => value + 1)}>Next</button></div>
       </div>
     </section> : <p role="status">Your role does not have access to sales orders.</p>}
-    {operation && <SalesOrderDialog {...operation} options={options} manager={manager}
+    {operation && <SalesOrderDialog {...operation} options={options} canFulfil={canFulfil}
       onClose={() => setOperation(null)} onSaved={order => {
         setOperation(null)
-        setNotice(`${order.orderNumber || order.number} · ${order.status.toLowerCase()}`)
+        setNotice(typeof order === 'string' ? order : `${order.orderNumber || order.number} · ${order.status.toLowerCase()}`)
         setPage(0)
         setRevision(value => value + 1)
       }}/>}
   </div>
 }
 
-function SalesOrderDialog({ action, detail, history, options, manager, onClose, onSaved }) {
+function SalesOrderDialog({ action, detail, history, requests, payments, shipments, options, canFulfil, onClose, onSaved }) {
   const dialog = useRef(null)
   const order = detail?.order
   const draft = action === 'new' || action === 'edit'
   const viewing = action === 'view' || action === 'history'
   const issuing = action === 'fulfil'
   const issueKey = useRef(null)
+  const confirmCommand = useRef(null)
   const nextLine = useRef(detail?.items.length || 1)
   const [lines, setLines] = useState(() => detail?.items.map((line, key) => ({ ...line, key })) || [{ key: 0 }])
   const [saving, setSaving] = useState(false)
@@ -131,6 +151,7 @@ function SalesOrderDialog({ action, detail, history, options, manager, onClose, 
     setSaving(true)
     const fields = new FormData(event.currentTarget)
     const path = order ? `/sales-orders/${order.id}` : '/sales-orders'
+    let endpoint = draft ? path : `${path}/${action}`
     let body = draft ? {
       customerId: fields.get('customerId'), warehouseId: fields.get('warehouseId'),
       orderDate: fields.get('orderDate'), requiredDate: fields.get('requiredDate') || null,
@@ -140,6 +161,23 @@ function SalesOrderDialog({ action, detail, history, options, manager, onClose, 
         discount: fields.get(`discount-${key}`) || null,
       })),
     } : Object.fromEntries(fields)
+    if (action === 'confirm') {
+      const material = {
+        paymentId: fields.get('paymentId') || null,
+        creditExceptionId: fields.get('creditExceptionId') || null,
+        expectedVersion: order.version,
+      }
+      const fingerprint = JSON.stringify(material)
+      if (confirmCommand.current?.fingerprint !== fingerprint) {
+        confirmCommand.current = { fingerprint, id: crypto.randomUUID() }
+      }
+      body = { ...material, commandId: confirmCommand.current.id }
+    }
+    if (action === 'creditRequest') endpoint = `${path}/credit-exceptions`
+    if (action === 'creditApproval') {
+      endpoint = `${path}/credit-exceptions/${fields.get('requestId')}/approve`
+      body = {}
+    }
     if (issuing) {
       const items = detail.items.flatMap(line => {
         const quantity = fields.get(`issue-${line.id}`)
@@ -151,14 +189,28 @@ function SalesOrderDialog({ action, detail, history, options, manager, onClose, 
         return
       }
       issueKey.current ||= crypto.randomUUID()
-      body = { items, expectedVersion: order.version }
+      endpoint = `${path}/shipments`
+      body = { items, expectedVersion: order.version, shortageReason: fields.get('shortageReason') || null }
     }
     try {
-      const response = await apiRequest(draft ? path : `${path}/${action}`, {
+      const response = await apiRequest(endpoint, {
         method: action === 'edit' ? 'PATCH' : 'POST', body: JSON.stringify(body),
         headers: issuing ? { 'Idempotency-Key': issueKey.current } : undefined,
       })
-      onSaved(response.order || response)
+      if (action === 'creditRequest') onSaved('Credit exception sent to Finance.')
+      else if (action === 'creditApproval') onSaved('Credit exception approved.')
+      else if (issuing) onSaved('Pick recorded. Open Shipments to pack it.')
+      else onSaved(response.order || response)
+    } catch (cause) { setError(cause.message) }
+    finally { setSaving(false) }
+  }
+
+  async function updateShipment(shipmentId, operation) {
+    setSaving(true)
+    setError('')
+    try {
+      await apiRequest(`/sales-orders/${order.id}/shipments/${shipmentId}/${operation}`, { method: 'POST' })
+      onSaved(operation === 'pack' ? 'Shipment packed and ready for delivery planning.' : 'Unshipped work cancelled.')
     } catch (cause) { setError(cause.message) }
     finally { setSaving(false) }
   }
@@ -207,6 +259,18 @@ function SalesOrderDialog({ action, detail, history, options, manager, onClose, 
         <strong>{options?.products.find(row => row.id === line.productId)?.name || line.productId}</strong>
         <span>{line.quantity} × {currency.format(line.unitPrice)} · discount {currency.format(line.discount)} · {currency.format(line.lineTotal)}</span>
       </li>)}</ul>}
+      {action === 'history' && <ul className="procurement-items">{shipments.map(shipment =>
+        <li key={shipment.id}>
+          <strong>{shipment.status === 'FAILED_HELD' ? 'Failed delivery · custody held' : shipment.status}</strong>
+          <span>{shipment.lines.map(line =>
+            `${options?.products.find(product => product.id === line.productId)?.sku || line.productId} × ${line.quantity}`).join(', ')}
+          </span>
+          {shipment.shortageReason && <span>{shipment.shortageReason}</span>}
+          {canFulfil && shipment.status === 'PICKED' && <button type="button" className="secondary-button"
+            disabled={saving} onClick={() => updateShipment(shipment.id, 'pack')}>Confirm packed</button>}
+          {canFulfil && ['PICKED', 'PACKED'].includes(shipment.status) && <button type="button" className="secondary-button"
+            disabled={saving} onClick={() => updateShipment(shipment.id, 'cancel')}>Cancel unshipped work</button>}
+        </li>)}</ul>}
       {action === 'history' && <ul className="procurement-items">{history.length ? history.map(receipt =>
         <li key={receipt.id}><strong>{receipt.number}</strong>
           <span>{receipt.items.map(line =>
@@ -218,17 +282,48 @@ function SalesOrderDialog({ action, detail, history, options, manager, onClose, 
         return <label key={line.id}>{name} · {remaining} remaining
           <input name={`issue-${line.id}`} type="number" min="0.001" max={remaining} step="0.001" /></label>
       })}</div>}
-      {action === 'confirm' && manager && <div className="modal-fields">
-        <label>Credit exception reason<input name="creditReason" maxLength={1000} /></label>
-        <label>Discount exception reason<input name="discountReason" maxLength={1000} /></label>
+      {action === 'confirm' && <div className="modal-fields">
+        {order.paymentType === 'CASH' && order.totalAmount > 0 && <label>Verified customer payment
+          <select name="paymentId" required>
+            <option value="">Select available funds</option>
+            {payments.filter(payment => Number(payment.available) >= Number(order.totalAmount)).map(payment =>
+              <option key={payment.id} value={payment.id}>{payment.number} · {currency.format(payment.available)}</option>)}
+          </select>
+        </label>}
+        {order.paymentType === 'CREDIT' && requests.some(item => item.approved) && <label>Approved exception
+          <select name="creditExceptionId">
+            <option value="">Use ordinary credit terms</option>
+            {requests.filter(item => item.approved).map(({ request }) =>
+              <option key={request.id} value={request.id}>{currency.format(request.projectedExposure)} · {request.reason}</option>)}
+          </select>
+        </label>}
       </div>}
-      {action === 'cancel' && <div className="modal-fields">
-        <label>Cancellation reason<input name="reason" maxLength={1000} required /></label>
+      {action === 'creditRequest' && <div className="modal-fields">
+        <label>Business reason<input name="reason" maxLength={1000} required /></label>
+      </div>}
+      {action === 'creditApproval' && <div className="modal-fields">
+        {requests.some(item => !item.approved) ? <>
+          <label>Pending exception<select name="requestId" required>
+            <option value="">Select an exception</option>
+            {requests.filter(item => !item.approved).map(({ request }) =>
+              <option key={request.id} value={request.id}>{currency.format(request.projectedExposure)} · {request.reason}</option>)}
+          </select></label>
+          <ul className="procurement-items">{requests.filter(item => !item.approved).map(({ request }) =>
+            <li key={request.id}><strong>{request.reason}</strong>
+              <span>Order {currency.format(request.commercialAmount)} · excess {currency.format(request.excess)} · expires {new Date(request.expiresAt).toLocaleString()}</span>
+            </li>)}</ul>
+        </> : <p role="status">No pending credit exceptions for this revision.</p>}
+      </div>}
+      {issuing && <div className="modal-fields"><label>Partial pick reason<input name="shortageReason" maxLength={1000} /></label></div>}
+      {['cancel', 'close-remainder'].includes(action) && <div className="modal-fields">
+        <label>{action === 'cancel' ? 'Cancellation reason' : 'Closure reason and customer agreement'}
+          <input name="reason" maxLength={1000} required /></label>
       </div>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="modal-actions">
         <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Close</button>
-        {!viewing && <button className="primary-button" disabled={saving || (draft && !options)}>
+        {!viewing && <button className="primary-button"
+          disabled={saving || (draft && !options) || (action === 'creditApproval' && !requests.some(item => !item.approved))}>
           {saving ? 'Saving…' : draft ? 'Save draft' : titles[action]}
         </button>}
       </div>

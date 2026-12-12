@@ -7,5 +7,5 @@ import java.util.UUID;
 public interface SalesCommitmentReader {
     List<Commitment> confirmedForCustomer(UUID customerId);
 
-    record Commitment(UUID orderId, BigDecimal total) {}
+    record Commitment(UUID orderId, BigDecimal total, BigDecimal prepaid) {}
 }

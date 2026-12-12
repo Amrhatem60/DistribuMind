@@ -12,16 +12,18 @@ import org.springframework.stereotype.Repository;
 public class SalesBillingRepository implements SalesBilling {
     private final JdbcTemplate jdbc;
     private final SalesOrderRepository orders;
+    private final SalesCommercialRepository commercial;
 
-    public SalesBillingRepository(JdbcTemplate jdbc, SalesOrderRepository orders) {
+    public SalesBillingRepository(JdbcTemplate jdbc, SalesOrderRepository orders, SalesCommercialRepository commercial) {
         this.jdbc = jdbc;
         this.orders = orders;
+        this.commercial = commercial;
     }
 
     @Override
     public BillingOrder read(UUID orderId, boolean lock) {
         var order = orders.find(orderId, lock).orElseThrow(() -> new NotFoundException("Sales order not found"));
-        return new BillingOrder(order.customerId(), jdbc.query("""
+        return new BillingOrder(order.customerId(), commercial.terms(orderId).orElse(null), jdbc.query("""
                 SELECT item.id, item.fulfilment_id, item.sales_order_item_id, item.product_id, item.quantity,
                     item.fulfilled_before, line.quantity AS ordered_qty, line.unit_price, line.line_total, line.discount,
                     coalesce(op.unit_cost,item.unit_cost) AS unit_cost,
@@ -37,6 +39,19 @@ public class SalesBillingRepository implements SalesBilling {
                 rs.getBigDecimal("fulfilled_before"), rs.getBigDecimal("ordered_qty"),
                 rs.getBigDecimal("unit_price"), rs.getBigDecimal("line_total"), rs.getBigDecimal("discount"),
                 rs.getBigDecimal("unit_cost"), rs.getBigDecimal("captured_value")), orderId));
+    }
+
+    @Override
+    public boolean delivered(UUID fulfilment) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM delivery_stops stop
+                    JOIN sales_shipments shipment ON shipment.id=stop.sales_shipment_id
+                    JOIN fulfilments issue ON issue.id=stop.fulfilment_id
+                    WHERE issue.id=? AND shipment.id=issue.id AND shipment.sales_order_id=issue.sales_order_id
+                      AND stop.sales_order_id=issue.sales_order_id AND shipment.status='DELIVERED'
+                      AND stop.status='DELIVERED' AND stop.delivered_at IS NOT NULL
+                      AND btrim(COALESCE(stop.proof_reference,''))<>'')
+                """, Boolean.class, fulfilment));
     }
 
     @Override

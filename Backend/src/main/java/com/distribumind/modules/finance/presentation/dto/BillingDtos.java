@@ -34,11 +34,27 @@ public final class BillingDtos {
     public record PaymentRequest(@NotNull UUID customerId, @NotNull LocalDate paymentDate,
                                  @NotNull @DecimalMin("0.01") @Digits(integer = 12, fraction = 2) BigDecimal amount,
                                  @NotNull PaymentMethod method, @Size(max = 100) String reference,
-                                 @NotEmpty List<@NotNull @Valid Allocation> allocations) {}
+                                 List<@NotNull @Valid Allocation> allocations) {
+        public PaymentRequest {
+            allocations = allocations == null ? List.of() : List.copyOf(allocations);
+        }
+    }
 
     public record Allocation(@NotNull UUID invoiceId,
                              @NotNull @DecimalMin("0.01") @Digits(integer = 12, fraction = 2) BigDecimal amount) {}
 
     public record Payment(UUID id, String number, UUID customerId, LocalDate paymentDate, BigDecimal amount,
-                          String method, String reference, String status, List<Allocation> allocations) {}
+                          String method, String reference, String status, List<Allocation> allocations,
+                          BigDecimal unallocated, BigDecimal available, List<Settlement> entries) {}
+
+    public record Settlement(UUID id, UUID invoiceId, UUID paymentId, UUID creditNoteId, BigDecimal amount,
+                             UUID prepaidOrderId) {}
+
+    public record CustomerCredit(UUID id, String number, UUID customerId, BigDecimal originalAmount,
+                                 BigDecimal remaining) {}
+
+    public record CorrectionRequest(UUID paymentAllocationId, @NotBlank @Size(max = 1000) String reason) {}
+
+    public record Correction(UUID id, UUID customerId, UUID invoiceId, UUID paymentAllocationId, long observedVersion,
+                             String reason, boolean applied) {}
 }

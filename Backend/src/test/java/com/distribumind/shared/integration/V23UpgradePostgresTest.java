@@ -40,6 +40,8 @@ class V23UpgradePostgresTest {
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM products WHERE dispatch_dimensions_verified", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM vehicles WHERE volume_capacity_m3 IS NOT NULL", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM delivery_stops WHERE load_volume_m3 IS NOT NULL", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM delivery_stops WHERE sales_shipment_id IS NOT NULL", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM returns WHERE inspected_by IS NOT NULL", Integer.class));
         assertTrue(flyway().load().validateWithResult().validationSuccessful);
     }
 
@@ -56,7 +58,9 @@ class V23UpgradePostgresTest {
                       'transfer_event_lines','transfer_discrepancies','assistant_conversations','assistant_messages',
                       'receipt_corrections','receipt_correction_events','receipt_compensations','receipt_rejected_custody',
                       'receipt_rejection_dispositions','procurement_reconciliation_plans','procurement_replacement_links',
-                      'assistant_requests','assistant_usage_events','registration_rate_windows','operation_reviews','warehouse_assignments','receiving_plans','receiving_allocations')
+                      'assistant_requests','assistant_usage_events','registration_rate_windows','operation_reviews','warehouse_assignments','receiving_plans','receiving_allocations',
+                      'sales_credit_exception_requests','sales_commercial_commitments','sales_shipments','sales_shipment_items',
+                      'sales_remainder_closures','sales_ar_settlements','sales_customer_credits','sales_ar_corrections','sales_return_custody')
                 ORDER BY tablename
                 """, String.class);
         for (String table : tables) {
@@ -66,12 +70,12 @@ class V23UpgradePostgresTest {
                 case "scenarios" -> "(to_jsonb(t) - 'ai_summary_source')";
                 case "warehouses" -> "(to_jsonb(t) - 'operational_active')";
                 case "purchase_orders" -> "(to_jsonb(t) - 'prepared_by')";
-                case "returns" -> "(to_jsonb(t) - 'requested_by')";
+                case "returns" -> "(to_jsonb(t) - ARRAY['requested_by','inspected_by'])";
                 case "goods_receipt_items" -> "(to_jsonb(t) - ARRAY['received_unit_id','rejection_location','rejection_evidence'])";
                 case "goods_receipts" -> "(to_jsonb(t) - 'receiving_plan_id')";
                 case "products" -> "(to_jsonb(t) - 'dispatch_dimensions_verified')";
                 case "vehicles" -> "(to_jsonb(t) - 'volume_capacity_m3')";
-                case "delivery_stops" -> "(to_jsonb(t) - 'load_volume_m3')";
+                case "delivery_stops" -> "(to_jsonb(t) - ARRAY['load_volume_m3','sales_shipment_id'])";
                 case "stock_balances" -> "(to_jsonb(t) - ARRAY['valuation_state','known_value','valuation_cutoff'])";
                 case "stock_movements" -> "(to_jsonb(t) - 'operation_id')";
                 case "fulfilment_items" -> "(to_jsonb(t) - 'inventory_operation_id')";

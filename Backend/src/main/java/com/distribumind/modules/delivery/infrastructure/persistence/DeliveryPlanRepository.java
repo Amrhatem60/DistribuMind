@@ -97,11 +97,19 @@ public class DeliveryPlanRepository {
                 """, id, number, request.plannedDate(), request.vehicleId(), request.driverId());
     }
 
-    public void addStop(UUID id, UUID order, int sequence, String address, BigDecimal load) {
+    public void addStop(UUID id, UUID order, UUID shipment, int sequence, String address) {
         jdbc.update("""
-                INSERT INTO delivery_stops(plan_id, sales_order_id, stop_sequence, address_snapshot, load_weight_kg)
+                INSERT INTO delivery_stops(plan_id, sales_order_id, sales_shipment_id, stop_sequence, address_snapshot)
                 VALUES (?, ?, ?, ?, ?)
-                """, id, order, sequence, address, load);
+                """, id, order, shipment, sequence, address);
+    }
+
+    public void linkDispatch(UUID stop, UUID shipment) {
+        if (jdbc.update("""
+                UPDATE delivery_stops SET fulfilment_id=? WHERE id=? AND sales_shipment_id=? AND fulfilment_id IS NULL
+                """, shipment, stop, shipment) != 1) {
+            throw new com.distribumind.shared.exception.ConflictException("The stop already has stock issue evidence");
+        }
     }
 
     public boolean lockActiveVehicle(UUID id) {
@@ -167,7 +175,8 @@ public class DeliveryPlanRepository {
                         new Stop(rs.getObject("id", UUID.class), rs.getObject("sales_order_id", UUID.class),
                         rs.getInt("stop_sequence"), rs.getString("address_snapshot"), rs.getString("status"),
                         rs.getBigDecimal("load_weight_kg"), instant(rs.getTimestamp("delivered_at")),
-                        instant(rs.getTimestamp("failed_at")), rs.getString("proof_reference")));
+                        instant(rs.getTimestamp("failed_at")), rs.getString("proof_reference"),
+                        rs.getObject("sales_shipment_id", UUID.class), rs.getObject("fulfilment_id", UUID.class)));
             }
             return stops;
         });

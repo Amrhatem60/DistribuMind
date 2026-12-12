@@ -87,7 +87,8 @@ public class ReturnService {
         var invoice = billing.issuedSale(invoiceId);
         var posted = sales.read(invoice.orderId(), false).items().stream()
                 .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
-        return invoice.lines().stream().filter(line -> posted.containsKey(line.fulfilmentItemId()))
+        return invoice.lines().stream().filter(line -> posted.containsKey(line.fulfilmentItemId())
+                        && sales.delivered(posted.get(line.fulfilmentItemId()).fulfilmentId()))
                 .map(line -> new EligibleLine(line.fulfilmentItemId(), posted.get(line.fulfilmentItemId()).productId(),
                         line.quantity().subtract(returns.used(invoiceId, line.fulfilmentItemId(), false))))
                 .filter(line -> line.remaining().signum() > 0).toList();
@@ -95,6 +96,7 @@ public class ReturnService {
 
     public ReturnRecord create(Request request) {
         requireSites(returns.invoiceSites(request.invoiceId()));
+        customers.lockForOrdering(billing.issuedSale(request.invoiceId()).customerId());
         var invoice = billing.lockIssuedSale(request.invoiceId());
         var posted = sales.read(invoice.orderId(), false).items().stream()
                 .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
@@ -106,8 +108,8 @@ public class ReturnService {
         for (RequestLine item : request.items()) {
             var source = posted.get(item.fulfilmentItemId());
             var billed = invoiced.get(item.fulfilmentItemId());
-            if (!distinct.add(item.fulfilmentItemId()) || source == null || billed == null) {
-                throw new ConflictException("Select each posted invoice line at most once");
+            if (!distinct.add(item.fulfilmentItemId()) || source == null || billed == null || !sales.delivered(source.fulfilmentId())) {
+                throw new ConflictException("Select distinct invoice lines with verified shipment delivery");
             }
             var used = returns.used(request.invoiceId(), item.fulfilmentItemId(), false);
             if (used.add(item.quantity()).compareTo(billed.quantity()) > 0) {
@@ -140,15 +142,22 @@ public class ReturnService {
             returns.inspect(line.id(), decision);
         }
         boolean rejected = decisions.values().stream().allMatch(item -> item.disposition() == Disposition.REJECTED);
-        var inspected = advance(id, rejected ? "REJECTED" : "INSPECTED");
-        if (!rejected) reviews.request("RETURN_CREDIT",id,"WAREHOUSE",access.assignmentId(returns.invoiceSites(result.invoiceId()).get(0),false),inspected.items());
-        return inspected;
+        returns.recordInspector(id, actor());
+        return advance(id, rejected ? "REJECTED" : "INSPECTED");
     }
 
     public ReturnRecord approve(UUID id) {
-        var result = requireStatus(id, "INSPECTED");
+        access.lockActiveRole("FINANCE");
+        customers.lockForOrdering(find(id, false).customerId());
+        var result = find(id, true);
         UUID requester = returns.requester(id);
-        if (requester==null || requester.equals(actor())) throw new ConflictException("Independent return approval requires a known, different requester");
+        UUID inspector = returns.inspector(id);
+        if (requester == null || inspector == null || requester.equals(actor()) || inspector.equals(actor())
+                || reviews.requester("RETURN_CREDIT", id).equals(actor())) {
+            throw new ConflictException("Credit requires independent Finance review after warehouse receipt");
+        }
+        if ("CREDITED".equals(result.status())) return result;
+        if (!"RECEIVED".equals(result.status())) throw new ConflictException("Receive inspected stock before issuing a credit");
         reviews.approve("RETURN_CREDIT",id,"FINANCE",result.items());
         var invoice = billing.lockIssuedSale(result.invoiceId());
         Map<UUID, ReturnBilling.InvoicedLine> invoiced = invoice.lines().stream()
@@ -163,12 +172,20 @@ public class ReturnService {
             credit = credit.add(prorate(source, next).subtract(prorate(source, alreadyApproved)));
         }
         if (credit.signum() > 0) billing.creditReturn(result.invoiceId(), id, credit);
-        return advance(id, "APPROVED");
+        return advance(id, "CREDITED");
     }
     @RetryInventoryTransaction
     public ReturnRecord receive(UUID id) {
         requireSites(returns.returnSites(id));
-        var result = requireStatus(id, "APPROVED");
+        var result = find(id, true);
+        if (returns.inspector(id) == null) throw new ConflictException("Hold historical return until inspection evidence is reconciled");
+        var sourceSites = returns.invoiceSites(result.invoiceId());
+        if (sourceSites.size() != 1) throw new ConflictException("Reconcile the original shipment's warehouse before receipt");
+        for (var line : accepted(result)) {
+            if (Disposition.RESTOCKABLE.name().equals(line.disposition())) access.requireOperation(line.warehouseId(), "WAREHOUSE");
+        }
+        if (List.of("RECEIVED", "CREDITED").contains(result.status())) return result;
+        if (!"INSPECTED".equals(result.status())) throw new ConflictException("Only inspected stock can be received");
         var posted = sales.read(result.orderId(), true).items().stream()
                 .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
         var restockLines = accepted(result).stream()
@@ -178,15 +195,23 @@ public class ReturnService {
         inventory.lockStock(restockLines);
         for (ReturnLine item : accepted(result)) {
             var source = posted.get(item.fulfilmentItemId());
-            if (source == null) throw new ConflictException("Return line has no posted fulfilment source");
-            if (Disposition.RESTOCKABLE.name().equals(item.disposition())) {
-                BigDecimal previous = returns.receivedQuantity(item.fulfilmentItemId());
-                inventory.restockReturn(id, item.id(), item.productId(), item.warehouseId(), item.quantity(),
-                        returnValue(source, previous, item.quantity()));
+            if (source == null || !sales.delivered(source.fulfilmentId())) {
+                throw new ConflictException("Return line has no verified delivered shipment source");
             }
+            BigDecimal previous = returns.receivedQuantity(item.fulfilmentItemId());
+            BigDecimal original = returnValue(source, previous, item.quantity());
+            UUID destination = sourceSites.get(0);
+            if (Disposition.RESTOCKABLE.name().equals(item.disposition())) {
+                if (original == null) throw new ConflictException("Hold sellable return until original inventory cost is reconciled");
+                destination = item.warehouseId();
+                inventory.restockReturn(id, item.id(), item.productId(), destination, item.quantity(), original);
+            }
+            returns.custody(item, destination, original, actor());
             sales.markReturned(item.orderItemId(), item.quantity());
         }
-        return advance(id, "RECEIVED");
+        var received = advance(id, "RECEIVED");
+        reviews.request("RETURN_CREDIT", id, "WAREHOUSE", access.assignmentId(sourceSites.get(0), false), received.items());
+        return received;
     }
 
     private BigDecimal returnValue(SalesBilling.BillableLine source, BigDecimal previous, BigDecimal quantity) {

@@ -43,6 +43,7 @@ public class CreditExposureService {
         }
         BigDecimal unbilled = commitments.confirmedForCustomer(customerId).stream()
                 .map(order -> order.total().subtract(billedByOrder.getOrDefault(order.orderId(), BigDecimal.ZERO))
+                        .subtract(order.prepaid())
                         .max(BigDecimal.ZERO))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal total = unpaid.add(unbilled);
