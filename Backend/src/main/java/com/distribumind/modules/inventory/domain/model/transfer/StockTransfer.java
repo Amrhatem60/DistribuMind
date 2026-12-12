@@ -16,6 +16,9 @@ public class StockTransfer {
     @Column(name="posted_at") private Instant postedAt;
     @Column(name="dispatched_at") private Instant dispatchedAt;
     @Column(name="received_at") private Instant receivedAt;
+    @Column(name="b2_revision") private Integer revision;
+    @Column(name="release_review_id") private UUID releaseReviewId;
+    @Column(name="closed_at") private Instant closedAt;
     @OneToMany(mappedBy="transfer", cascade=CascadeType.ALL, orphanRemoval=true, fetch=FetchType.LAZY)
     @OrderBy("id ASC") private List<StockTransferItem> items = new ArrayList<>();
     protected StockTransfer() {}
@@ -24,6 +27,21 @@ public class StockTransfer {
     public void markPosted() { this.status=StockTransferStatus.POSTED; this.postedAt=Instant.now(); }
     public void markDispatched() { this.status=StockTransferStatus.IN_TRANSIT; this.dispatchedAt=Instant.now(); }
     public void markReceived() { markPosted(); this.receivedAt=postedAt; }
+    public void beginWorkflow() { revision=1; releaseReviewId=UUID.randomUUID(); }
+    public void revise(String notes) {
+        this.notes=notes;
+        revision++;
+        releaseReviewId=UUID.randomUUID();
+        status=StockTransferStatus.DRAFT;
+    }
+    public void markReserved() { status=StockTransferStatus.RESERVED; }
+    public void markReleased() { status=StockTransferStatus.RELEASED; }
+    public void markReconciledReceipt() { status=StockTransferStatus.RECEIVED; receivedAt=Instant.now(); }
+    public void close() { status=StockTransferStatus.CLOSED; closedAt=Instant.now(); postedAt=closedAt; }
+    public Integer getRevision(){return revision;}
+    public UUID getReleaseReviewId(){return releaseReviewId;}
+    public Instant getClosedAt(){return closedAt;}
+    public Instant getReceivedAt(){return receivedAt;}
     public Instant getDispatchedAt() { return dispatchedAt; }
     public void cancel() { this.status=StockTransferStatus.CANCELLED; }
     @PrePersist void onCreate(){createdAt=Instant.now();}

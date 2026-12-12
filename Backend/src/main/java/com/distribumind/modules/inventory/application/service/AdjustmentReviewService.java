@@ -1,5 +1,6 @@
 package com.distribumind.modules.inventory.application.service;
 
+import com.distribumind.modules.inventory.api.RetryInventoryTransaction;
 import com.distribumind.modules.inventory.presentation.dto.InventoryDtos.*;
 import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 import com.distribumind.shared.approval.IndependentApproval;
@@ -15,14 +16,16 @@ public class AdjustmentReviewService {
     private final IndependentApproval reviews;
     private final WarehouseAccess access;
     private final InventoryService inventory;
+    private final InventoryPosting posting;
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
 
     public AdjustmentReviewService(IndependentApproval reviews,WarehouseAccess access,InventoryService inventory,
-                                   JdbcTemplate jdbc,ObjectMapper json) {
+                                   InventoryPosting posting,JdbcTemplate jdbc,ObjectMapper json) {
         this.reviews=reviews;
         this.access=access;
         this.inventory=inventory;
+        this.posting=posting;
         this.jdbc=jdbc;
         this.json=json;
     }
@@ -39,12 +42,9 @@ public class AdjustmentReviewService {
     }
 
     private String version(AdjustmentRequest request) {
-        // Serialize creation of a previously missing balance with its product FK check.
-        if (jdbc.queryForList("SELECT id FROM products WHERE id=? AND status='ACTIVE' FOR UPDATE",
+        if (jdbc.queryForList("SELECT id FROM products WHERE id=? AND status='ACTIVE'",
                 UUID.class,request.productId()).isEmpty()) throw WarehouseAccess.missing();
-        return jdbc.queryForList("""
-                SELECT xmin::text FROM stock_balances WHERE product_id=? AND warehouse_id=? FOR UPDATE
-                """,String.class,request.productId(),request.warehouseId()).stream().findFirst().orElse("ABSENT");
+        return posting.adjustmentVersion(new InventoryPosting.Key(request.warehouseId(), request.productId()));
     }
 
     private Material decode(String payload) {
@@ -69,7 +69,7 @@ public class AdjustmentReviewService {
                         eligible && manager.equals(access.actor()),eligible ? "Awaiting primary manager review" : "Held: independent primary manager required");
                 },access.actor(),access.actor(),access.actor());
     }
-
+    @RetryInventoryTransaction
     public StockMovementResponse approve(UUID id) {
         var material=jdbc.queryForList("""
                 SELECT payload::text FROM operation_reviews WHERE operation='STOCK_ADJUSTMENT' AND record_id=?
@@ -79,6 +79,6 @@ public class AdjustmentReviewService {
         reviews.lockParticipants("STOCK_ADJUSTMENT", id);
         access.requirePrimary(request.warehouseId());
         reviews.approve("STOCK_ADJUSTMENT",id,"WAREHOUSE",new Material(request,version(request)));
-        return inventory.applyReviewedAdjustment(id,request);
+        return inventory.applyReviewedAdjustment(id,reviews.requester("STOCK_ADJUSTMENT", id),request);
     }
 }

@@ -1,4 +1,5 @@
 package com.distribumind.modules.returns.application.service;
+import com.distribumind.modules.inventory.api.RetryInventoryTransaction;
 import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import static com.distribumind.modules.returns.presentation.dto.ReturnDtos.*;
@@ -164,21 +165,40 @@ public class ReturnService {
         if (credit.signum() > 0) billing.creditReturn(result.invoiceId(), id, credit);
         return advance(id, "APPROVED");
     }
-
+    @RetryInventoryTransaction
     public ReturnRecord receive(UUID id) {
         requireSites(returns.returnSites(id));
         var result = requireStatus(id, "APPROVED");
         var posted = sales.read(result.orderId(), true).items().stream()
                 .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
+        var restockLines = accepted(result).stream()
+                .filter(item -> Disposition.RESTOCKABLE.name().equals(item.disposition()))
+                .map(item -> new InventoryFacade.StockKey(item.warehouseId(), item.productId())).toList();
+        sales.lockItems(result.orderId());
+        inventory.lockStock(restockLines);
         for (ReturnLine item : accepted(result)) {
             var source = posted.get(item.fulfilmentItemId());
             if (source == null) throw new ConflictException("Return line has no posted fulfilment source");
             if (Disposition.RESTOCKABLE.name().equals(item.disposition())) {
-                inventory.restockReturn(id, item.productId(), item.warehouseId(), item.quantity(), source.unitCost());
+                BigDecimal previous = returns.receivedQuantity(item.fulfilmentItemId());
+                inventory.restockReturn(id, item.id(), item.productId(), item.warehouseId(), item.quantity(),
+                        returnValue(source, previous, item.quantity()));
             }
             sales.markReturned(item.orderItemId(), item.quantity());
         }
         return advance(id, "RECEIVED");
+    }
+
+    private BigDecimal returnValue(SalesBilling.BillableLine source, BigDecimal previous, BigDecimal quantity) {
+        if (source.capturedValue() == null) {
+            return source.unitCost() == null ? null : source.unitCost().multiply(quantity);
+        }
+        BigDecimal next = previous.add(quantity);
+        if (next.compareTo(source.quantity()) > 0) {
+            throw new ConflictException("Returned quantity exceeds the captured fulfilment quantity");
+        }
+        return source.capturedValue().multiply(next).divide(source.quantity(), 6, RoundingMode.HALF_UP)
+                .subtract(source.capturedValue().multiply(previous).divide(source.quantity(), 6, RoundingMode.HALF_UP));
     }
 
     private List<ReturnLine> accepted(ReturnRecord result) {

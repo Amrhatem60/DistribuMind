@@ -1,5 +1,9 @@
 package com.distribumind.modules.assistant;
 
+import org.junit.jupiter.api.extension.RegisterExtension;
+import com.distribumind.shared.integration.DisposablePostgres;
+
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -39,19 +43,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({com.distribumind.modules.warehouses.application.service.WarehouseAccess.class,
         AssistantService.class, DashboardService.class, WorkspaceAnalytics.class, ObjectMapper.class,
         PlanningService.class, ScenarioService.class, ScenarioResultRepository.class, AssistantQuota.class})
-@Testcontainers(disabledWithoutDocker = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class AssistantPostgresIntegrationTest {
-    @Container static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    @RegisterExtension static final DisposablePostgres postgres = new DisposablePostgres("postgres:16-alpine");
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);

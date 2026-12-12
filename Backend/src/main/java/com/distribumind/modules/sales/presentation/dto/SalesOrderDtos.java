@@ -32,7 +32,7 @@ public final class SalesOrderDtos {
     public record OrderSummary(UUID id, String orderNumber, UUID customerId, UUID warehouseId,
                                LocalDate orderDate, LocalDate requiredDate, PaymentType paymentType,
                                String status, BigDecimal subtotal, BigDecimal discountTotal,
-                               BigDecimal totalAmount) {}
+                               BigDecimal totalAmount, long version) {}
 
     public record OrderLine(UUID id, UUID productId, UUID priceListId, BigDecimal quantity,
                             BigDecimal unitPrice, BigDecimal discount, BigDecimal lineTotal,

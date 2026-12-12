@@ -1,0 +1,11 @@
+# Startup-only maintenance mode. PostgreSQL enforces read-only transactions
+# for HTTP requests, scheduled work and autocommit statements on this pool.
+spring:
+  flyway:
+    enabled: false
+  datasource:
+    hikari:
+      read-only: true
+      connection-init-sql: SET default_transaction_read_only = on
+      data-source-properties:
+        readOnlyMode: always

@@ -25,11 +25,15 @@ public class ProfitabilityService {
         List<ProductProfit> products = jdbc.query("""
                 SELECT item.product_id, product.name, product.sku, SUM(item.line_total) AS sales,
                     SUM(item.discount_amount) AS discounts,
-                    SUM(ROUND(item.quantity * fulfilment_item.unit_cost, 2)) AS costs,
-                    COUNT(*) FILTER (WHERE fulfilment_item.unit_cost IS NULL) AS missing
+                    SUM(CASE WHEN op.id IS NOT NULL
+                        THEN -op.carrying_value_delta * item.quantity / fulfilment_item.quantity
+                        ELSE ROUND(item.quantity * fulfilment_item.unit_cost, 2) END) AS costs,
+                    COUNT(*) FILTER (WHERE CASE WHEN op.id IS NOT NULL THEN op.carrying_value_delta IS NULL
+                        ELSE fulfilment_item.unit_cost IS NULL END) AS missing
                 FROM invoices invoice JOIN invoice_items item ON item.invoice_id = invoice.id
                 JOIN products product ON product.id = item.product_id
                 LEFT JOIN fulfilment_items fulfilment_item ON fulfilment_item.id = item.fulfilment_item_id
+                LEFT JOIN inventory_operations op ON op.id=fulfilment_item.inventory_operation_id
                 WHERE invoice.issue_date BETWEEN ? AND ?
                     AND invoice.status IN ('ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'OVERDUE')
                 GROUP BY item.product_id, product.name, product.sku

@@ -24,9 +24,11 @@ public class SalesBillingRepository implements SalesBilling {
         return new BillingOrder(order.customerId(), jdbc.query("""
                 SELECT item.id, item.fulfilment_id, item.sales_order_item_id, item.product_id, item.quantity,
                     item.fulfilled_before, line.quantity AS ordered_qty, line.unit_price, line.line_total, line.discount,
-                    item.unit_cost
+                    coalesce(op.unit_cost,item.unit_cost) AS unit_cost,
+                    -op.carrying_value_delta AS captured_value
                 FROM fulfilment_items item JOIN fulfilments fulfilment ON fulfilment.id = item.fulfilment_id
                 JOIN sales_order_items line ON line.id = item.sales_order_item_id
+                LEFT JOIN inventory_operations op ON op.id=item.inventory_operation_id
                 WHERE fulfilment.sales_order_id = ? AND fulfilment.status = 'POSTED'
                 ORDER BY line.id, item.fulfilled_before, item.id
                 """, (rs, row) -> new BillableLine(rs.getObject("id", UUID.class),
@@ -34,7 +36,14 @@ public class SalesBillingRepository implements SalesBilling {
                 rs.getObject("product_id", UUID.class), rs.getBigDecimal("quantity"),
                 rs.getBigDecimal("fulfilled_before"), rs.getBigDecimal("ordered_qty"),
                 rs.getBigDecimal("unit_price"), rs.getBigDecimal("line_total"), rs.getBigDecimal("discount"),
-                rs.getBigDecimal("unit_cost")), orderId));
+                rs.getBigDecimal("unit_cost"), rs.getBigDecimal("captured_value")), orderId));
+    }
+
+    @Override
+    public void lockItems(UUID orderId) {
+        jdbc.queryForList("""
+                SELECT id FROM sales_order_items WHERE sales_order_id=? ORDER BY product_id,id FOR UPDATE
+                """, UUID.class, orderId);
     }
 
     @Override

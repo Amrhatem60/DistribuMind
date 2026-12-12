@@ -11,5 +11,6 @@ public class StockTransferItem {
  protected StockTransferItem(){}
  public StockTransferItem(UUID productId,BigDecimal quantity){this.productId=productId;this.quantity=quantity;}
  void attach(StockTransfer transfer){this.transfer=transfer;}
+ public void reviseQuantity(BigDecimal quantity){this.quantity=quantity;}
  public UUID getId(){return id;} public UUID getProductId(){return productId;} public BigDecimal getQuantity(){return quantity;}
 }

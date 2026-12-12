@@ -1,4 +1,8 @@
 package com.distribumind.modules.procurement;
+
+import org.junit.jupiter.api.extension.RegisterExtension;
+import com.distribumind.shared.integration.DisposablePostgres;
+
 import com.distribumind.shared.integration.WarehouseFixture;
 
 import com.distribumind.modules.audit.application.service.AuditService;
@@ -20,9 +24,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -42,20 +43,20 @@ import static org.junit.jupiter.api.Assertions.*;
         com.distribumind.shared.approval.IndependentApproval.class,
         com.fasterxml.jackson.databind.ObjectMapper.class,
         com.distribumind.modules.procurement.application.service.ReceivingPlanService.class,
+        com.distribumind.modules.procurement.application.service.ReplacementCommitments.class,
 
         GoodsReceiptService.class,
-        InventoryService.class,
+        InventoryService.class, com.distribumind.modules.inventory.application.service.InventoryPosting.class,
         AuditService.class,
         WarehouseService.class,
         CurrentUserService.class,
         SystemSettingsService.class
 })
-@Testcontainers(disabledWithoutDocker = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class GoodsReceiptConcurrencyIntegrationTest {
-    @Container
-    static final PostgreSQLContainer<?> postgres =
-            new PostgreSQLContainer<>("postgres:16-alpine");
+    @RegisterExtension
+    static final DisposablePostgres postgres =
+            new DisposablePostgres("postgres:16-alpine");
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -68,6 +69,9 @@ class GoodsReceiptConcurrencyIntegrationTest {
     private JdbcTemplate jdbc;
     @Autowired
     private GoodsReceiptService receipts;
+
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
 
     @Test
     void postingSecondDraftRechecksTheRemainingPurchaseOrderQuantity() throws Exception {
@@ -119,6 +123,15 @@ class GoodsReceiptConcurrencyIntegrationTest {
                     + (secondPost.get(10, TimeUnit.SECONDS) ? 1 : 0);
             assertEquals(1, postedCount);
             assertEquals(new BigDecimal("6.000"), stockQuantity(fixture));
+            assertEquals(new BigDecimal("6.000000"), jdbc.queryForObject("""
+                    SELECT known_value FROM stock_balances WHERE warehouse_id=? AND product_id=?
+                    """, BigDecimal.class, fixture.warehouseId(), fixture.productId()));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM inventory_operations WHERE event='GOODS_RECEIPT' AND source_id IN (?,?)
+                    """, Integer.class, first, second));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM audit_events WHERE action='GOODS_RECEIPT_POSTED' AND entity_id IN (?,?)
+                    """, Integer.class, first.toString(), second.toString()));
             assertEquals(1, jdbc.queryForObject(
                     "SELECT count(*) FROM goods_receipts WHERE purchase_order_id = ? AND status = 'POSTED'",
                     Integer.class,
@@ -126,6 +139,57 @@ class GoodsReceiptConcurrencyIntegrationTest {
             ));
         } finally {
             start.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void postingWaitsForCommittedAssignmentRevocationAndLeavesNoEffects() throws Exception {
+        Fixture fixture = fixture(new BigDecimal("10"));
+        UUID receipt = createDraft(fixture, "5");
+        var held = new CountDownLatch(1);
+        var posting = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var revoke = executor.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactions)
+                    .executeWithoutResult(status -> {
+                        jdbc.update("UPDATE warehouses SET operational_active=false WHERE id=?", fixture.warehouseId());
+                        jdbc.update("""
+                                UPDATE warehouse_assignments
+                                SET ends_at=clock_timestamp(),ended_by=user_id,end_reason='Isolated revocation fixture'
+                                WHERE warehouse_id=? AND ends_at IS NULL
+                                """, fixture.warehouseId());
+                        held.countDown();
+                        try {
+                            assertTrue(release.await(10, TimeUnit.SECONDS));
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException(e);
+                        }
+                    }));
+            assertTrue(held.await(5, TimeUnit.SECONDS));
+            var post = executor.submit(() -> {
+                WarehouseFixture.login(staffEmail, "WAREHOUSE");
+                posting.countDown();
+                assertThrows(com.distribumind.shared.exception.NotFoundException.class, () -> receipts.post(receipt));
+                return null;
+            });
+            assertTrue(posting.await(5, TimeUnit.SECONDS));
+            assertThrows(java.util.concurrent.TimeoutException.class, () -> post.get(200, TimeUnit.MILLISECONDS));
+            release.countDown();
+            revoke.get(10, TimeUnit.SECONDS);
+            post.get(10, TimeUnit.SECONDS);
+            assertEquals("DRAFT", jdbc.queryForObject("SELECT status FROM goods_receipts WHERE id=?", String.class, receipt));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM inventory_operations WHERE source_id=?",
+                    Integer.class, receipt));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM stock_movements WHERE reference_id=?",
+                    Integer.class, receipt));
+            assertEquals(0, jdbc.queryForObject("""
+                    SELECT count(*) FROM audit_events WHERE action='GOODS_RECEIPT_POSTED' AND entity_id=?
+                    """, Integer.class, receipt.toString()));
+        } finally {
+            release.countDown();
             executor.shutdownNow();
         }
     }

@@ -60,3 +60,14 @@ Use the existing `/api/v1` namespace. Additive proposal names are indicative. Ea
 | ADR-05 | Restrict finance to operational subledger/analysis with reconciliation/export; full GL/AP or statutory endpoints need separate work. | D03/D06/D08 and S16/S17/S22/S25. |
 | ADR-06 | Manual/scoped decision flows first. Enable heuristic and optimized routing/forecasting only on validated data and measured uplift. | S11/S12/S20, T07/T08. |
 
+## Architecture alignment with the product extensions
+
+The following boundaries apply to future specifications in the [approved backlog](DISTRIBUMIND_PRODUCT_REQUIREMENTS_BACKLOG.md). Established commands and policies remain unchanged.
+
+| Boundary | Future contract and review |
+|---|---|
+| Personnel, organization and fleet | Keep personnel and job records distinct from login accounts and role grants. Vehicle registration, eligibility and telemetry are separate from actual delivery state. Provider integration needs technical, security and commercial review. |
+| Document issuing and verification | Authorized source events own document issuance. Store issued data/template/branding snapshots, stable references and audit. Enforce role and field scope on document reads, bulk output and QR verification. |
+| BI, optimization and executive views | Reuse versioned authorized inputs. Solver owns formulation execution and result status, with independent reproducibility evidence. Dashboards and exports consume scoped results. AI may assist formulation and explain recorded results. |
+| Future AI execution | Current BR-AI-001?003 and ADR-04 govern advisory behavior. Before Execute, require reviewed policy evolution and a separately specified command gateway. Existing business services remain authoritative for permissions, approvals, idempotency and latest-state validation. Scheduled and batch actions use the same controls. |
+| Approval and settings | Shared approval presentation links to the owning operation. Policy settings cannot disable mandatory security or operational safety checks. |

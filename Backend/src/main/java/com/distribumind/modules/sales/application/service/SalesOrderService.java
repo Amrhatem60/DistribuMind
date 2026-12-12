@@ -1,4 +1,5 @@
 package com.distribumind.modules.sales.application.service;
+import com.distribumind.modules.inventory.api.RetryInventoryTransaction;
 import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import static com.distribumind.modules.sales.presentation.dto.SalesOrderDtos.*;
@@ -18,6 +19,7 @@ import com.distribumind.shared.exception.ConflictException;
 import com.distribumind.shared.exception.NotFoundException;
 import com.distribumind.shared.settings.SystemSettingsService;
 import java.math.BigDecimal;
+import com.distribumind.modules.inventory.api.InventoryFacade.StockKey;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -100,13 +102,14 @@ public class SalesOrderService {
         OrderSummary order = new OrderSummary(orderId, existing == null
                 ? numbers.next("SALES_ORDER", "SO", request.orderDate()) : existing.orderNumber(),
                 customer.id(), request.warehouseId(), request.orderDate(), request.requiredDate(),
-                request.paymentType(), "DRAFT", total.add(discounts), discounts, total);
+                request.paymentType(), "DRAFT", total.add(discounts), discounts, total,
+                existing == null ? 0 : existing.version() + 1);
         if (existing == null) orders.create(order, customer.salesRepId());
         else orders.updateDraft(order, customer.salesRepId());
         orders.replaceItems(orderId, lines);
         return detail(order);
     }
-
+    @RetryInventoryTransaction
     public OrderDetail confirm(UUID id, Confirmation confirmation, boolean manager) {
         OrderSummary order = find(id, true);
         requireStatus(order, "DRAFT");
@@ -120,9 +123,11 @@ public class SalesOrderService {
         approveDiscounts(order, lines, confirmation.discountReason(), manager);
         approveCredit(order, confirmation.creditReason(), manager);
         boolean reserve = settings.reservationEnabled();
+        if (reserve) reservations.lockPools(id,
+                lines.stream().map(line -> new StockKey(order.warehouseId(), line.productId())).toList());
         for (OrderLine line : lines) {
             catalog.requireOrderQuantity(line.productId(), line.quantity());
-            boolean available = reserve ? reservations.reserveOrderItem(line.id(), line.quantity())
+            boolean available = reserve ? reservations.reserveOrderItem(id, line.id(), line.quantity())
                     : available(line, order.warehouseId());
             if (!available) throw new ConflictException("Insufficient available stock for order item " + line.productId());
         }
@@ -130,16 +135,21 @@ public class SalesOrderService {
         record(id, "SALES_ORDER_CONFIRMED", "Sales order " + order.orderNumber() + " confirmed");
         return detail(find(id, false));
     }
-
+    @RetryInventoryTransaction
     public OrderDetail cancel(UUID id, String reason, boolean scoped) {
         OrderSummary order = find(id, true);
         requireScope(customers.getForOrdering(order.customerId()), scoped);
         if (!List.of("DRAFT", "CONFIRMED").contains(order.status())) {
             throw new ConflictException("Only draft and unfulfilled confirmed orders can be cancelled");
         }
-        for (OrderLine line : orders.items(id)) {
+        List<OrderLine> lines = orders.items(id);
+        if (lines.stream().anyMatch(line -> line.reservedQty().signum() > 0)) {
+            reservations.lockPools(id, lines.stream().filter(line -> line.reservedQty().signum() > 0)
+                    .map(line -> new StockKey(order.warehouseId(), line.productId())).toList());
+        }
+        for (OrderLine line : lines) {
             if (line.fulfilledQty().signum() != 0) throw new ConflictException("The order already has fulfilled stock");
-            if (line.reservedQty().signum() > 0) reservations.releaseOrderItem(line.id(), line.reservedQty());
+            if (line.reservedQty().signum() > 0) reservations.releaseOrderItem(id, line.id(), line.reservedQty());
         }
         orders.transition(id, "CANCELLED");
         record(id, "SALES_ORDER_CANCELLED", reason.strip());

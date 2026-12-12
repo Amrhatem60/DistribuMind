@@ -93,6 +93,13 @@ public class ReturnRepository {
                 """, BigDecimal.class, invoice, fulfilmentItem, approvedOnly);
     }
 
+    public BigDecimal receivedQuantity(UUID fulfilmentItem) {
+        return jdbc.queryForObject("""
+                SELECT coalesce(sum(i.quantity),0) FROM return_items i JOIN returns r ON r.id=i.return_id
+                WHERE i.fulfilment_item_id=? AND r.status='RECEIVED' AND i.disposition<>'REJECTED'
+                """, BigDecimal.class, fulfilmentItem);
+    }
+
     public void status(UUID id, String status) {
         jdbc.update("UPDATE returns SET status = ? WHERE id = ?", status, id);
     }

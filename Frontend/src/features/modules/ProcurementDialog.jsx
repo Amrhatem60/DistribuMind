@@ -10,15 +10,20 @@ export function procurementActions(moduleKey, row, roles) {
   const actions = [{ key: 'details', label: 'View' }]
   if (moduleKey === 'goods-receipts') {
     if (row.status === 'DRAFT' && roles.includes('WAREHOUSE')) actions.push({ key: 'post', label: 'Post receipt' })
+    if (row.status === 'POSTED' && roles.includes('WAREHOUSE')) actions.push({ key: 'corrections', label: 'Corrections and custody' })
     return actions
   }
 
   const purchasing = roles.includes('PURCHASING')
   const manager = roles.includes('MANAGER')
-  if (purchasing && ['DRAFT','APPROVED','PARTIALLY_RECEIVED'].includes(row.status)) actions.push({ key: 'allocate', label: 'Allocate receiving quantities' })
-  if (manager && receivable(row)) actions.push({ key: 'reviewPlan', label: 'Review receiving plan' })
+  const corrected = row.items.some(item => Number(item.receiptTotals?.compensatedAccepted) + Number(item.receiptTotals?.compensatedRejected) > 0)
+  const needsReconciliation = row.items.some(item => item.receiptTotals?.reconciliationNeeded)
+  const terminal = ['RECEIVED','CLOSED'].includes(row.status)
+  if (purchasing && (needsReconciliation || corrected && receivable(row) || terminal && row.items.some(item => Number(item.outstandingQuantity) > 0))) actions.push({ key: 'reconcile', label: 'Reconcile receiving' })
+  if (purchasing && !corrected && ['DRAFT','APPROVED','PARTIALLY_RECEIVED'].includes(row.status)) actions.push({ key: 'allocate', label: 'Allocate receiving quantities' })
+  if (manager && (receivable(row) || terminal)) actions.push({ key: 'reviewPlan', label: 'Review receiving plan' })
   if (row.status === 'DRAFT' && purchasing) {
-    actions.push({ key: 'edit', label: 'Edit' }, { key: 'submit', label: 'Submit' })
+    actions.push({ key: 'edit', label: 'Edit' }, { key: 'replacement', label: 'Link replacement' }, { key: 'submit', label: 'Submit' })
   }
   if (row.status === 'SUBMITTED' && manager) actions.push({ key: 'approve', label: 'Approve' })
   if ((purchasing || manager) && ['DRAFT', 'SUBMITTED'].includes(row.status)
@@ -106,12 +111,17 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
             purchaseOrderItemId: item.id,
             receivedQuantity,
             acceptedQuantity: fields.get(`accepted-${item.id}`) || receivedQuantity,
+            rejectionLocation: fields.get(`location-${item.id}`) || null,
+            rejectionEvidence: fields.get(`evidence-${item.id}`) || null,
           }]
         })
         if (!items.length) { setError('Enter a received quantity for at least one item.'); return }
         if (items.some(item => Number(item.acceptedQuantity) > Number(item.receivedQuantity))) {
           setError('Accepted quantity cannot exceed received quantity.')
           return
+        }
+        if (items.some(item => Number(item.acceptedQuantity) < Number(item.receivedQuantity) && (!item.rejectionLocation?.trim() || !item.rejectionEvidence?.trim()))) {
+          setError('Record the location and evidence for rejected goods.'); return
         }
         body = { purchaseOrderId: orderId, warehouseId: fields.get('warehouseId'), receivedDate: fields.get('receivedDate'), notes, items }
       } else {
@@ -160,6 +170,14 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
             <strong>{item.productName} ({item.sku})</strong>
             <span>{isReceipt ? `${item.receivedQuantity} received · ${item.acceptedQuantity} accepted`
               : `${item.quantity} ordered · ${item.unitCost} unit cost`}</span>
+            {isReceipt && <small>Receipt line <code>{item.id}</code></small>}
+            {item.receiptTotals && <span>
+              Gross {item.receiptTotals.grossPhysical} physical, {item.receiptTotals.grossAccepted} accepted, {item.receiptTotals.grossRejected} rejected ?
+              Corrected {item.receiptTotals.compensatedAccepted} accepted, {item.receiptTotals.compensatedRejected} rejected ?
+              Net {item.receiptTotals.netPhysical} physical, {item.receiptTotals.netAccepted} accepted ?
+              Receiving authority {item.receiptTotals.receivingAuthority}
+              {item.receiptTotals.commercialOutstanding != null && <> ? Commercial outstanding {item.receiptTotals.commercialOutstanding} ? Free replacement coverage {item.receiptTotals.freeReplacementCoverage} ? Paid replacement {item.receiptTotals.paidReplacementQuantity}</>}
+            </span>}
           </li>)}
         </ul>
       </>}
@@ -198,6 +216,8 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
           <legend>{item.productName} ({item.sku}) · {receiptLines(item).remaining} available to receive</legend>
           <label>Received quantity<input name={`received-${item.id}`} type="number" min="0.001" max={receiptLines(item).remaining} step="0.001" /></label>
           <label>Accepted quantity<input name={`accepted-${item.id}`} type="number" min="0" max={receiptLines(item).remaining} step="0.001" placeholder="All received" /></label>
+          <label>Rejected goods location<input name={`location-${item.id}`} maxLength={240} /></label>
+          <label>Inspection or rejection evidence<input name={`evidence-${item.id}`} maxLength={500} /></label>
         </fieldset>) : <>
           {lines.map((line, index) => <fieldset className="procurement-line modal-fields" key={line.key}>
             <legend>Item {index + 1}</legend>

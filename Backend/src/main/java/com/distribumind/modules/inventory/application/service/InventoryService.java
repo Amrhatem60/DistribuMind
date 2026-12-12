@@ -436,6 +436,7 @@ public class InventoryService implements InventoryFacade {
     private final CurrentUserFacade currentUser;
     private final SystemSettingsService settings;
     private final AuditService audit;
+    private final InventoryPosting posting;
 
     public InventoryService(WarehouseAccess access,
             StockMovementRepository movements,
@@ -444,7 +445,7 @@ public class InventoryService implements InventoryFacade {
             WarehouseService warehouses,
             CurrentUserFacade currentUser,
             SystemSettingsService settings,
-            AuditService audit
+            AuditService audit, InventoryPosting posting
     ) {
         this.access = access;
         this.movements = movements;
@@ -454,89 +455,47 @@ public class InventoryService implements InventoryFacade {
         this.currentUser = currentUser;
         this.settings = settings;
         this.audit = audit;
+        this.posting = posting;
     }
 
-    public void recordGoodsReceipt(
-            UUID receiptId,
-            UUID warehouseId,
-            List<ReceiptStockLine> lines
-    ) {
-
+    public void recordGoodsReceipt(UUID receiptId, UUID warehouseId, List<ReceiptStockLine> lines) {
         warehouses.requireActive(warehouseId);
-
+        lockStock(lines.stream().map(line -> new StockKey(warehouseId, line.productId())).toList());
         for (ReceiptStockLine line : lines) {
-
-            boolean allowsDecimal =
-                    requireActiveProduct(line.productId());
-
-            validateQuantity(line.quantity(), allowsDecimal);
+            validateQuantity(line.quantity(), requireActiveProduct(line.productId()));
             validateUnitCost(line.unitCost());
-
-            applyGoodsReceipt(
-                    line.productId(),
-                    warehouseId,
-                    receiptId,
-                    line.quantity(),
-                    line.unitCost()
-            );
+            post(line.productId(), warehouseId, line.quantity(), "GOODS_RECEIPT", receiptId, line.lineId(),
+                    StockMovementType.GOODS_RECEIPT, line.quantity().multiply(line.unitCost()),
+                    "PO_ACQUISITION", "Posted goods receipt", null);
         }
     }
 
-    public void recordTransfer(
-            UUID transferId,
-            UUID sourceWarehouseId,
-            UUID destinationWarehouseId,
-            List<TransferStockLine> lines
-    ) {
+    public InventoryPosting.CompensationResult compensateGoodsReceipt(UUID receiptId, UUID lineId, UUID correctionId,
+            UUID warehouseId, UUID productId, BigDecimal originalAccepted, BigDecimal quantity, String reason,
+            UUID requesterId, UUID financeReviewerId, java.time.Instant admissibleFrom, java.time.Instant admissibleUntil) {
+        return posting.compensateReceipt(new InventoryPosting.ReceiptCompensation(receiptId, lineId, correctionId,
+                warehouseId, productId, originalAccepted, quantity, reason, requesterId, financeReviewerId,
+                admissibleFrom, admissibleUntil));
+    }
 
+    public void dispatchTransfer(UUID transferId, UUID sourceWarehouseId, UUID destinationWarehouseId,
+                                 List<TransferStockLine> lines) {
+        dispatchTransfer(transferId, sourceWarehouseId, destinationWarehouseId, lines, null);
+    }
+
+    public void dispatchTransfer(UUID transferId, UUID sourceWarehouseId, UUID destinationWarehouseId,
+                                 List<TransferStockLine> lines, UUID requester) {
         warehouses.requireActive(sourceWarehouseId);
         warehouses.requireActive(destinationWarehouseId);
-
         if (sourceWarehouseId.equals(destinationWarehouseId)) {
-            throw new ConflictException(
-                    "Source and destination warehouses must be different"
-            );
+            throw new ConflictException("Source and destination warehouses must be different");
         }
-
-        for (TransferStockLine line : lines) {
-
-            boolean allowsDecimal =
-                    requireActiveProduct(line.productId());
-
-            validateQuantity(line.quantity(), allowsDecimal);
-
-            StockMovement transferOut = apply(
-                    line.productId(),
-                    sourceWarehouseId,
-                    line.quantity().negate(),
-                    StockMovementType.TRANSFER_OUT,
-                    "STOCK_TRANSFER",
-                    transferId,
-                    "Stock transfer out"
-            );
-
-            apply(
-                    line.productId(),
-                    destinationWarehouseId,
-                    line.quantity(),
-                    StockMovementType.TRANSFER_IN,
-                    "STOCK_TRANSFER",
-                    transferId,
-                    "Stock transfer in",
-                    transferOut.getUnitCost()
-            );
-        }
-    }
-
-    public void dispatchTransfer(
-            UUID transferId, UUID sourceWarehouseId, UUID destinationWarehouseId, List<TransferStockLine> lines
-    ) {
-        warehouses.requireActive(sourceWarehouseId);
-        warehouses.requireActive(destinationWarehouseId);
+        lockStock(lines.stream().map(line -> new StockKey(sourceWarehouseId, line.productId())).toList());
         for (TransferStockLine line : lines) {
             validateQuantity(line.quantity(), requireActiveProduct(line.productId()));
-            apply(line.productId(), sourceWarehouseId, line.quantity().negate(),
-                    StockMovementType.TRANSFER_OUT, "STOCK_TRANSFER", transferId, "Stock transfer dispatched");
+            post(line.productId(), sourceWarehouseId, line.quantity().negate(), "STOCK_TRANSFER", transferId,
+                    line.lineId(), StockMovementType.TRANSFER_OUT, null, "POOL_AVERAGE",
+                    "Stock transfer dispatched", requester);
         }
     }
 
@@ -547,65 +506,93 @@ public class InventoryService implements InventoryFacade {
         if (outgoing.size() != expectedLines) {
             throw new ConflictException("Dispatch movements could not be reconciled with the transfer");
         }
+        lockStock(outgoing.stream().map(line -> new StockKey(destinationWarehouseId, line.getProductId())).toList());
         for (StockMovement movement : outgoing) {
-            apply(movement.getProductId(), destinationWarehouseId, movement.getQuantityDelta().negate(),
-                    StockMovementType.TRANSFER_IN, "STOCK_TRANSFER", transferId,
-                    "Stock transfer received", movement.getUnitCost());
+            var issued = posting.capturedLine(movement.getOperationId());
+            if (issued == null || issued.value() == null) {
+                throw new ConflictException("Legacy transfer requires verified carrying-value evidence");
+            }
+            post(movement.getProductId(), destinationWarehouseId, movement.getQuantityDelta().negate(),
+                    "STOCK_TRANSFER", transferId, issued.line(), StockMovementType.TRANSFER_IN,
+                    issued.value().negate(), "TRANSFER_CARRY", "Stock transfer received", null);
         }
     }
 
     @Override
-    public boolean reserveStock(
-            UUID productId,
-            UUID warehouseId,
-            BigDecimal quantity
-    ) {
+    public void lockStock(List<StockKey> keys) {
+        posting.lockPools(keys.stream().map(key -> new InventoryPosting.Key(key.warehouseId(), key.productId())).toList());
+    }
+
+    public void transferReservation(UUID revision, UUID site, TransferStockLine line, boolean reserve) {
+        validateTransferQuantity(line.productId(), line.quantity());
+        posting.reserve(new InventoryPosting.Key(site, line.productId()),
+                new InventoryPosting.Source("TRANSFER_RESERVATION", revision, line.lineId(), reserve ? "RESERVE" : "RELEASE"),
+                reserve ? line.quantity() : line.quantity().negate(), currentUser.currentUserId().orElseThrow(), reserve);
+    }
+
+    public void validateTransferQuantity(UUID product, BigDecimal quantity) {
+        validateQuantity(quantity, requireActiveProduct(product));
+    }
+
+    public record TransferEffect(UUID operation, BigDecimal value) {}
+
+    public TransferEffect shipReservedTransfer(UUID transfer, UUID site, TransferStockLine line) {
+        var result = post(line.productId(), site, line.quantity().negate(), "STOCK_TRANSFER", transfer,
+                line.lineId(), StockMovementType.TRANSFER_OUT, null, "POOL_AVERAGE", "Reserved transfer dispatched", null);
+        return new TransferEffect(result.operation(), result.carryingDelta().negate());
+    }
+
+    public TransferEffect receiveTransferCustody(UUID event, UUID site, TransferStockLine line, BigDecimal carriedValue,
+                                                boolean returned) {
+        validateTransferQuantity(line.productId(), line.quantity());
+        var result = post(line.productId(), site, line.quantity(), returned ? "TRANSFER_RESOLUTION" : "TRANSFER_RECEIPT",
+                event, line.lineId(), StockMovementType.TRANSFER_IN, carriedValue, "TRANSFER_CARRY",
+                returned ? "Verified transfer return" : "Verified transfer receipt", null);
+        return new TransferEffect(result.operation(), result.carryingDelta());
+    }
+
+    public boolean reserveStock(UUID productId, UUID warehouseId, BigDecimal quantity) {
+        UUID command = UUID.randomUUID();
+        return reserveStock(command, command, productId, warehouseId, quantity);
+    }
+
+    @Override
+    public boolean reserveStock(UUID command, UUID orderLine, UUID productId, UUID warehouseId, BigDecimal quantity) {
         validatePositiveQuantity(quantity);
-        if (!settings.reservationEnabled()) {
-            return false;
-        }
-
-        warehouses.requireActive(warehouseId);
-        boolean allowsDecimal = requireActiveProduct(productId);
-        validateQuantity(quantity, allowsDecimal);
-
-        if (balances.reserveAvailableStock(productId, warehouseId, quantity) == 0) {
-            throw new ConflictException("Insufficient available stock to reserve");
-        }
-        return true;
-    }
-
-    @Override
-    public void releaseReservation(
-            UUID productId,
-            UUID warehouseId,
-            BigDecimal quantity
-    ) {
-        if (quantity == null || quantity.signum() <= 0 || quantity.scale() > 3) {
-            throw new ConflictException("Reservation release quantity must be positive with at most 3 decimals");
-        }
-        if (balances.releaseReservedStock(productId, warehouseId, quantity) == 0) {
-            throw new ConflictException("Cannot release more stock than is reserved");
-        }
-    }
-
-    @Override
-    public BigDecimal issueForFulfilment(UUID fulfilmentId, UUID productId, UUID warehouseId, BigDecimal quantity) {
+        if (!settings.reservationEnabled()) return false;
         warehouses.requireActive(warehouseId);
         validateQuantity(quantity, requireActiveProduct(productId));
-        return apply(productId, warehouseId, quantity.negate(), StockMovementType.ISSUE_OUT,
-                "SALES_FULFILMENT", fulfilmentId, "Sales order fulfilment").getUnitCost();
+        return posting.reserve(new InventoryPosting.Key(warehouseId, productId),
+                new InventoryPosting.Source("SALES_RESERVATION", command, orderLine, "RESERVE"),
+                quantity, currentUser.currentUserId().orElse(null));
     }
 
     @Override
-    public void restockReturn(UUID returnId, UUID productId, UUID warehouseId, BigDecimal quantity, BigDecimal originalCost) {
-        warehouses.requireActive(warehouseId);
-        validateQuantity(quantity, requireActiveProduct(productId));
-        apply(productId, warehouseId, quantity, StockMovementType.RETURN_IN,
-                "CUSTOMER_RETURN", returnId, "Accepted customer return", originalCost);
+    public boolean releaseReservation(UUID command, UUID orderLine, UUID productId, UUID warehouseId, BigDecimal quantity) {
+        validatePositiveQuantity(quantity);
+        return posting.reserve(new InventoryPosting.Key(warehouseId, productId),
+                new InventoryPosting.Source("SALES_RESERVATION", command, orderLine, "RELEASE"),
+                quantity.negate(), currentUser.currentUserId().orElse(null));
     }
 
-    StockMovementResponse applyReviewedAdjustment(UUID reviewId,AdjustmentRequest request) {
+    @Override
+    public UUID issueForFulfilment(UUID fulfilmentId, UUID orderLine, UUID productId, UUID warehouseId, BigDecimal quantity) {
+        warehouses.requireActive(warehouseId);
+        validateQuantity(quantity, requireActiveProduct(productId));
+        return post(productId, warehouseId, quantity.negate(), "SALES_FULFILMENT", fulfilmentId, orderLine,
+                StockMovementType.ISSUE_OUT, null, "POOL_AVERAGE", "Sales order fulfilment", null).operation();
+    }
+
+    @Override
+    public void restockReturn(UUID returnId, UUID returnLine, UUID productId, UUID warehouseId,
+                              BigDecimal quantity, BigDecimal originalValue) {
+        warehouses.requireActive(warehouseId);
+        validateQuantity(quantity, requireActiveProduct(productId));
+        post(productId, warehouseId, quantity, "CUSTOMER_RETURN", returnId, returnLine, StockMovementType.RETURN_IN,
+                originalValue, "ORIGINAL_FULFILMENT", "Accepted customer return", null);
+    }
+
+    StockMovementResponse applyReviewedAdjustment(UUID reviewId, UUID requester, AdjustmentRequest request) {
 
         warehouses.requireActive(request.warehouseId());
 
@@ -625,15 +612,9 @@ public class InventoryService implements InventoryFacade {
             type = StockMovementType.ADJUSTMENT_OUT;
         }
 
-        StockMovement movement = apply(
-                request.productId(),
-                request.warehouseId(),
-                delta,
-                type,
-                "ADJUSTMENT",
-                reviewId,
-                request.reason().trim()
-        );
+        var result = post(request.productId(), request.warehouseId(), delta, "ADJUSTMENT", reviewId, reviewId, type,
+                null, delta.signum() > 0 ? "UNPRICED_ADJUSTMENT" : "POOL_AVERAGE", request.reason().trim(), requester);
+        StockMovement movement = movements.findById(result.movement()).orElseThrow();
 
         audit.record(currentUser.currentUserId().orElse(null), "STOCK_ADJUSTED", "STOCK_MOVEMENT",
                 movement.getId().toString(), "Stock adjustment: " + request.reason().trim());
@@ -677,7 +658,13 @@ public class InventoryService implements InventoryFacade {
 
     private StockBalanceResponse balanceResponse(InventoryBalanceRepository.BalanceProjection row) {
         return new StockBalanceResponse(row.getProductId(), row.getWarehouseId(), row.getQuantity(),
-                row.getReservedQuantity(), row.getAvailableQuantity(), row.getAverageCost(), row.getAverageCostKnown());
+                row.getReservedQuantity(), row.getAvailableQuantity(), row.getAverageCost(), row.getAverageCostKnown(),
+                row.getCarryingValue(), row.getKnownValueSubtotal(), row.getValuationState(),
+                switch (row.getValuationState()) {
+                    case "PENDING_OPENING" -> "Finance opening approval is required";
+                    case "INCOMPLETE" -> "Some carrying costs are unresolved";
+                    default -> null;
+                });
     }
 
     @Transactional(readOnly = true)
@@ -692,111 +679,13 @@ public class InventoryService implements InventoryFacade {
                 .toList();
     }
 
-    private StockMovement apply(
-            UUID productId,
-            UUID warehouseId,
-            BigDecimal delta,
-            StockMovementType type,
-            String referenceType,
-            UUID referenceId,
-            String reason
-    ) {
-        return apply(
-                productId, warehouseId, delta, type, referenceType, referenceId,
-                reason, null
-        );
-    }
-
-    private StockMovement apply(
-            UUID productId,
-            UUID warehouseId,
-            BigDecimal delta,
-            StockMovementType type,
-            String referenceType,
-            UUID referenceId,
-            String reason,
-            BigDecimal explicitUnitCost
-    ) {
-
-        if (delta == null || delta.signum() == 0) {
-            throw new ConflictException(
-                    "Stock movement quantity must not be zero"
-            );
-        }
-
-        int changed;
-        BigDecimal unitCost = explicitUnitCost;
-
-        if (delta.signum() > 0) {
-            if (type == StockMovementType.TRANSFER_IN || type == StockMovementType.RETURN_IN) {
-                changed = balances.applyTransferIn(
-                        UUID.randomUUID(), productId, warehouseId, delta,
-                        explicitUnitCost
-                );
-            } else {
-                changed = balances.applyPositiveDelta(
-                        UUID.randomUUID(), productId, warehouseId, delta
-                );
-            }
-        } else {
-            balances.lockBalance(productId, warehouseId);
-            var cost = balances.findCost(productId, warehouseId);
-            if (explicitUnitCost == null && cost.isPresent()
-                    && cost.get().getAverageCostKnown()) {
-                unitCost = cost.get().getAverageCost();
-            }
-            changed = balances.applyNegativeDelta(
-                    productId,
-                    warehouseId,
-                    delta
-            );
-        }
-
-        if (changed == 0) {
-            throw new ConflictException(
-                    "Insufficient available stock for this movement"
-            );
-        }
-
-        StockMovement movement = new StockMovement(
-                productId,
-                warehouseId,
-                type,
-                delta,
-                referenceType,
-                referenceId,
-                reason,
-                unitCost,
-                currentUser.currentUserId().orElse(null)
-        );
-
-        return movements.save(movement);
-    }
-
-    private StockMovement applyGoodsReceipt(
-            UUID productId,
-            UUID warehouseId,
-            UUID receiptId,
-            BigDecimal quantity,
-            BigDecimal unitCost
-    ) {
-        int changed = balances.applyGoodsReceipt(
-                UUID.randomUUID(), productId, warehouseId, quantity, unitCost
-        );
-        if (changed == 0) {
-            throw new ConflictException("Unable to update stock for goods receipt");
-        }
-        return movements.save(new StockMovement(
-                productId,
-                warehouseId,
-                StockMovementType.GOODS_RECEIPT,
-                quantity,
-                "GOODS_RECEIPT",
-                receiptId,
-                "Posted goods receipt",
-                unitCost,
-                currentUser.currentUserId().orElse(null)
-        ));
+    private InventoryPosting.Result post(UUID productId, UUID warehouseId, BigDecimal delta, String referenceType,
+                                         UUID referenceId, UUID line, StockMovementType type, BigDecimal value,
+                                         String provenance, String reason, UUID requester) {
+        UUID actor = currentUser.currentUserId().orElse(null);
+        return posting.move(new InventoryPosting.Key(warehouseId, productId),
+                new InventoryPosting.Source(referenceType, referenceId, line, type.name()), delta,
+                value, provenance, reason, requester == null ? actor : requester, requester == null ? null : actor);
     }
 
     private boolean requireActiveProduct(UUID productId) {
@@ -847,9 +736,9 @@ public class InventoryService implements InventoryFacade {
     private void validateUnitCost(BigDecimal unitCost) {
         if (unitCost == null || unitCost.signum() < 0
                 || unitCost.scale() > 4
-                || unitCost.precision() - unitCost.scale() > 10) {
+                || unitCost.compareTo(InventoryValuation.MAX_UNIT_COST) > 0) {
             throw new ConflictException(
-                    "Unit cost must be non-negative and fit numeric(14,4)"
+                    "Unit cost must be non-negative and fit the purchase line limit"
             );
         }
     }
@@ -869,17 +758,16 @@ public class InventoryService implements InventoryFacade {
         );
     }
 
-    public record ReceiptStockLine(
-            UUID productId,
-            BigDecimal quantity,
-            BigDecimal unitCost
-    ) {
+    public record ReceiptStockLine(UUID lineId, UUID productId, BigDecimal quantity, BigDecimal unitCost) {
+        public ReceiptStockLine(UUID productId, BigDecimal quantity, BigDecimal unitCost) {
+            this(productId, productId, quantity, unitCost);
+        }
     }
 
-    public record TransferStockLine(
-            UUID productId,
-            BigDecimal quantity
-    ) {
+    public record TransferStockLine(UUID lineId, UUID productId, BigDecimal quantity) {
+        public TransferStockLine(UUID productId, BigDecimal quantity) {
+            this(productId, productId, quantity);
+        }
     }
 }
 

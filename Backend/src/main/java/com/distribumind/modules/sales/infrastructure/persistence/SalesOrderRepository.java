@@ -17,7 +17,8 @@ public class SalesOrderRepository {
             rs.getObject("customer_id", UUID.class), rs.getObject("warehouse_id", UUID.class),
             rs.getObject("order_date", java.time.LocalDate.class), rs.getObject("required_date", java.time.LocalDate.class),
             PaymentType.valueOf(rs.getString("payment_type")), rs.getString("status"),
-            rs.getBigDecimal("subtotal"), rs.getBigDecimal("discount_total"), rs.getBigDecimal("total_amount"));
+            rs.getBigDecimal("subtotal"), rs.getBigDecimal("discount_total"), rs.getBigDecimal("total_amount"),
+            rs.getLong("version"));
 
     private final JdbcTemplate jdbc;
 

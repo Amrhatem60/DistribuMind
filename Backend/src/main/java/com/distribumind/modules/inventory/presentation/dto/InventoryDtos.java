@@ -75,7 +75,11 @@ public final class InventoryDtos {
             BigDecimal reservedQuantity,
             BigDecimal availableQuantity,
             BigDecimal averageCost,
-            boolean averageCostKnown
+            boolean averageCostKnown,
+            BigDecimal carryingValue,
+            BigDecimal knownValueSubtotal,
+            String valuationState,
+            String valuationHold
     ) {
     }
 }

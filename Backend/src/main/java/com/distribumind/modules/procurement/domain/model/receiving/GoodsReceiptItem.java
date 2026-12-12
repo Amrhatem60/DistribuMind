@@ -10,6 +10,17 @@ public class GoodsReceiptItem {
  @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="purchase_order_item_id",nullable=false) private PurchaseOrderItem purchaseOrderItem;
  @Column(name="received_quantity",nullable=false,precision=16,scale=3) private BigDecimal receivedQuantity;
  @Column(name="accepted_quantity",nullable=false,precision=16,scale=3) private BigDecimal acceptedQuantity;
+ @Column(name="rejection_location",length=240) private String rejectionLocation;
+ @Column(name="rejection_evidence",length=500) private String rejectionEvidence;
+ @Column(name="received_unit_id") private UUID receivedUnitId;
+ public void recordObservation(UUID unit, String location, String evidence) {
+  receivedUnitId=unit;
+  rejectionLocation=location;
+  rejectionEvidence=evidence;
+ }
+ public String getRejectionLocation(){return rejectionLocation;}
+ public String getRejectionEvidence(){return rejectionEvidence;}
+ public UUID getReceivedUnitId(){return receivedUnitId;}
  protected GoodsReceiptItem(){}
  public GoodsReceiptItem(PurchaseOrderItem poItem, BigDecimal receivedQuantity, BigDecimal acceptedQuantity) {
   this.purchaseOrderItem = poItem;

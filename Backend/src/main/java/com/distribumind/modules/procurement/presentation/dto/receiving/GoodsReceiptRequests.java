@@ -5,14 +5,19 @@ public final class GoodsReceiptRequests { private GoodsReceiptRequests(){}
  public record ReceiptLineRequest(
          @NotNull UUID purchaseOrderItemId,
          @NotNull @DecimalMin("0.001") @Digits(integer=13,fraction=3) BigDecimal receivedQuantity,
-         @DecimalMin("0") @Digits(integer=13,fraction=3) BigDecimal acceptedQuantity
+         @DecimalMin("0") @Digits(integer=13,fraction=3) BigDecimal acceptedQuantity,
+         @Size(max=240) String rejectionLocation, @Size(max=500) String rejectionEvidence
  ) {
   public ReceiptLineRequest {
    if (acceptedQuantity == null) acceptedQuantity = receivedQuantity;
   }
 
+  public ReceiptLineRequest(UUID purchaseOrderItemId, BigDecimal receivedQuantity, BigDecimal acceptedQuantity) {
+   this(purchaseOrderItemId, receivedQuantity, acceptedQuantity, null, null);
+  }
+
   public ReceiptLineRequest(UUID purchaseOrderItemId, BigDecimal receivedQuantity) {
-   this(purchaseOrderItemId, receivedQuantity, receivedQuantity);
+   this(purchaseOrderItemId, receivedQuantity, receivedQuantity, null, null);
   }
  }
 }

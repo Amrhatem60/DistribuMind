@@ -74,14 +74,26 @@ public class WorkspaceAnalytics {
                 FROM aged GROUP BY label ORDER BY MIN(age)
                 """, today);
         var inventory = jdbc.queryForMap("""
-                SELECT COALESCE(SUM(quantity*avg_cost) FILTER(WHERE avg_cost_known),0) AS knownvalue,
-                    COUNT(*) FILTER(WHERE quantity>0 AND NOT avg_cost_known) AS unknownbalances
+                SELECT SUM(known_value) AS knownvalue,
+                    COUNT(*) FILTER(WHERE quantity>0 AND valuation_state<>'KNOWN') AS unknownbalances
                 FROM stock_balances
                 """);
         var values = new LinkedHashMap<String,Object>();
         values.put("receivables", receivables.stream().map(row -> (BigDecimal) row.get("value")).reduce(BigDecimal.ZERO, BigDecimal::add));
-        values.put("inventoryValue", inventory.get("knownvalue"));
+        long unknown = ((Number) inventory.get("unknownbalances")).longValue();
+        values.put("inventoryKnownValueSubtotal", inventory.get("knownvalue"));
+        values.put("inventoryValue", unknown == 0
+                ? java.util.Objects.requireNonNullElse(inventory.get("knownvalue"), BigDecimal.ZERO) : null);
         values.put("unvaluedBalances", inventory.get("unknownbalances"));
+        BigDecimal transit = jdbc.queryForObject("SELECT coalesce(sum(remaining_value),0) FROM transfer_custody",
+                BigDecimal.class);
+        long unknownTransit = jdbc.queryForObject("""
+                SELECT count(*) FROM stock_transfers WHERE status='IN_TRANSIT' AND b2_revision IS NULL
+                """, Long.class);
+        values.put("inTransitKnownValueSubtotal", transit);
+        values.put("unvaluedTransitTransfers", unknownTransit);
+        values.put("companyInventoryValue", unknown == 0 && unknownTransit == 0
+                ? ((BigDecimal) values.get("inventoryValue")).add(transit) : null);
         values.put("pendingSales", jdbc.queryForObject("""
                 SELECT COUNT(*) FROM sales_orders WHERE status IN ('DRAFT','CONFIRMED','PARTIALLY_FULFILLED')
                 """, Long.class));
@@ -99,9 +111,9 @@ public class WorkspaceAnalytics {
                 GROUP BY s.id,s.name ORDER BY value DESC,label,id LIMIT 8
                 """, from,to);
         var inventoryCategories = jdbc.queryForList("""
-                SELECT c.id,c.name AS label, SUM(b.quantity*b.avg_cost) AS value
+                SELECT c.id,c.name AS label,SUM(b.known_value) AS value
                 FROM stock_balances b JOIN products p ON p.id=b.product_id JOIN categories c ON c.id=p.category_id
-                WHERE b.avg_cost_known AND b.quantity>0 GROUP BY c.id,c.name ORDER BY value DESC,label,id LIMIT 12
+                WHERE b.valuation_state='KNOWN' AND b.quantity>0 GROUP BY c.id,c.name ORDER BY value DESC,label,id LIMIT 12
                 """);
         var receiptValue = jdbc.queryForList("""
                 SELECT r.received_date::text AS date,round(SUM(l.accepted_quantity * item.unit_cost),2) AS value
