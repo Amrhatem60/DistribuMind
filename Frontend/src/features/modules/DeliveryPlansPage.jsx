@@ -44,18 +44,9 @@ export function DeliveryPlansPage() {
   useEffect(() => {
     if (selection?.action !== 'create') return
     let active = true
-    async function loadOrders() {
-      const result = []
-      for (let page = 0; active; page += 1) {
-        const batch = await apiRequest(`/sales-orders?fulfilmentQueue=true&page=${page}&size=100`)
-        result.push(...batch.filter(order => order.status === 'FULFILLED'))
-        if (batch.length < 100) break
-      }
-      return result
-    }
-    Promise.all([apiRequest('/vehicles'), apiRequest('/delivery-plans/drivers'), loadOrders()])
-      .then(([vehicles, drivers, orders]) => {
-        if (active) setOptions({ vehicles: vehicles.filter(vehicle => vehicle.active), drivers, orders })
+    Promise.all([apiRequest('/vehicles'), apiRequest('/delivery-plans/drivers'), apiRequest('/delivery-plans/ready-shipments')])
+      .then(([vehicles, drivers, shipments]) => {
+        if (active) setOptions({ vehicles: vehicles.filter(vehicle => vehicle.active), drivers, shipments })
       }).catch(cause => { if (active) setError(cause.message) })
     return () => { active = false }
   }, [selection])
@@ -85,11 +76,11 @@ export function DeliveryPlansPage() {
             <button className="secondary-button small-button" onClick={() => open('view', plan)}>View</button>
             {coordinator && plan.status === 'PLANNED' &&
               <button className="secondary-button small-button" onClick={() => open('assign', plan)}>Assign</button>}
-            {coordinator && plan.status === 'ASSIGNED' &&
+            {coordinator && plan.status === 'ASSIGNED' && plan.stops.every(stop => stop.shipmentId) &&
               <button className="secondary-button small-button" onClick={() => open('dispatch', plan)}>Dispatch</button>}
             {coordinator && ['PLANNED', 'ASSIGNED'].includes(plan.status) &&
               <button className="secondary-button small-button" onClick={() => open('cancel', plan)}>Cancel</button>}
-            {coordinator && plan.status === 'DISPATCHED' && plan.stops.every(stop => stop.status !== 'PENDING') &&
+            {coordinator && plan.status === 'DISPATCHED' && plan.stops.every(stop => stop.status === 'DELIVERED') &&
               <button className="secondary-button small-button" onClick={() => open('complete', plan)}>Complete</button>}
           </div></td>
         </tr>) : <tr><td colSpan={7} className="empty-cell">
@@ -141,7 +132,7 @@ function PlanDialog({ action, plan, stop, options, optionsError, assignedDriver,
     let path = `/delivery-plans/${plan?.id}/${action}`
     let method = 'POST'
     let body
-    if (creating) { path = '/delivery-plans'; body = { ...fields, orderIds: sequence.map(order => order.id) } }
+    if (creating) { path = '/delivery-plans'; body = { ...fields, shipmentIds: sequence.map(shipment => shipment.id) } }
     if (action === 'complete') body = { deliveryCost: fields.deliveryCost || null }
     if (action === 'stop') {
       path = `/delivery-plans/${plan.id}/stops/${stop.id}`
@@ -168,30 +159,30 @@ function PlanDialog({ action, plan, stop, options, optionsError, assignedDriver,
           <label>Driver<select name="driverId" required><option value="">Select…</option>
             {options.drivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
           </select></label>
-          <label>Add fulfilled order<select value="" onChange={event => {
-            const order = options.orders.find(item => item.id === event.target.value)
-            if (order) setSequence(current => [...current, order])
+          <label>Add packed shipment<select value="" onChange={event => {
+            const shipment = options.shipments.find(item => item.id === event.target.value)
+            if (shipment) setSequence(current => [...current, shipment])
           }}>
             <option value="">Select…</option>
-            {options.orders.filter(order => !sequence.some(selected => selected.id === order.id)).map(order =>
-              <option key={order.id} value={order.id}>{order.orderNumber}</option>)}
+            {options.shipments.filter(shipment => !sequence.some(selected => selected.id === shipment.id)).map(shipment =>
+              <option key={shipment.id} value={shipment.id}>{shipment.orderNumber} · {shipment.id.slice(0, 8)}</option>)}
           </select></label>
         </div>
         <ol className="procurement-items">{sequence.map((order, index) => <li key={order.id}>
-          <strong>{index + 1}. {order.orderNumber}</strong><div className="toolbar-actions">
+          <strong>{index + 1}. {order.orderNumber} · {order.id.slice(0, 8)}</strong><div className="toolbar-actions">
             <button type="button" disabled={index === 0} onClick={() => move(index, -1)}>Move up</button>
             <button type="button" disabled={index === sequence.length - 1} onClick={() => move(index, 1)}>Move down</button>
             <button type="button" onClick={() => setSequence(current => current.filter(item => item.id !== order.id))}>Remove</button>
           </div>
         </li>)}</ol>
       </>}
-      {viewing && <RouteOverview plan={plan} canUpdate={assignedDriver} onUpdate={openStop}/>}
+      {viewing && <RouteOverview plan={plan} canUpdate={assignedDriver && plan.stops.every(stop => stop.shipmentId)} onUpdate={openStop}/>}
       {action === 'dispatch' && <p className="procurement-note">
         Dispatch checks the current verified load in kg and m³ against both vehicle limits.
       </p>}
       {action === 'stop' && <div className="modal-fields">
         <label>Result<select name="result"><option value="DELIVERED">Delivered</option><option value="FAILED">Failed</option></select></label>
-        <label>Proof reference<input name="proofReference" maxLength={180} /></label>
+        <label>Delivery proof or failure reference<input name="proofReference" maxLength={180} required /></label>
       </div>}
       {action === 'complete' && <div className="modal-fields">
         <label>Recorded delivery cost (EGP)<input type="number" name="deliveryCost" min="0" step="0.01" /></label>

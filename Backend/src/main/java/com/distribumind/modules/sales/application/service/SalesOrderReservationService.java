@@ -25,10 +25,14 @@ public class SalesOrderReservationService {
     }
 
     public void lockPools(UUID orderId, List<InventoryFacade.StockKey> keys) {
+        lockOrderItems(orderId);
+        inventory.lockStock(keys);
+    }
+
+    void lockOrderItems(UUID orderId) {
         jdbc.queryForList("""
                 SELECT id FROM sales_order_items WHERE sales_order_id=? ORDER BY product_id,id FOR UPDATE
                 """, UUID.class, orderId);
-        inventory.lockStock(keys);
     }
 
     public boolean reserveOrderItem(UUID orderItemId, BigDecimal quantity) {

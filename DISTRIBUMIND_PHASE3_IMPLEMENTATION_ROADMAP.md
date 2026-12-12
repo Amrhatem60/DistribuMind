@@ -45,8 +45,11 @@ The original demo scope excluded statutory general ledger, tax/e-invoicing, auto
 |---|---|
 | 3.0-A (P3-01) | Accepted at implementation commit 33c9856 and PR #9 merge 7f88670. Operational V33 evidence is in the [closure checkpoint](DISTRIBUMIND_PHASE3_CLOSURE_PROGRESS.md). |
 | 3.0-B (P3-02) | B1–B4 verified in isolation through V36. Operational V36 acceptance passed with the approved reconciliation holds in force. [Acceptance and reconciliation](DISTRIBUMIND_PHASE3_0B_RECONCILIATION_REPORT.md). |
-| 3.0-C (P3-03) | Preserve fulfilment and commercial integrity, including reservation, staging, invoice eligibility and AR exposure boundaries. Depends on the scoped inventory baseline and approved commercial rules. |
-| 3.0-D (P3-04) | Preserve delivery custody, scheduling and recovery. Depends on proven fulfilment handoff and vehicle/driver eligibility. Existing V33 dispatch safety remains mandatory. |
+| 3.0-C (P3-03) | V39 accepted in normal mode. Reservation, staging, shipment evidence, invoice eligibility, payment allocation and Finance controls are operational with existing scoped holds. [Acceptance](DISTRIBUMIND_PHASE3_0C_ACCEPTANCE.md) |
+| 3.0-D (P3-04) | Future essential delivery and fleet scope. Basic vehicle/driver assignment, capacity and scheduling conflict checks, success/failure/partial delivery, recovery/rescheduling, and undelivered goods custody and reconciliation. Existing hard dispatch safety remains mandatory. |
+| 3.0-E (academic E1–E7) | Approved planning after D and before printable invoices and intelligence milestones. Scope and owner gates are in the [academic roadmap](DISTRIBUMIND_ACADEMIC_RELEASE_ROADMAP.md#phase-30-e-approved-requirements). Research privileged role lifecycle/recovery, OTP identity/security and mock isolation, and notification privacy/routing before implementation. Approve the authentication UI and separate implementation start. |
+
+Advanced fleet, live GPS and maps, geofencing, advanced route optimization, employee and driver management and identity cards, and vehicle authorization certificates remain deferred commercial work. Mobile applications are excluded.
 
 ## Approved product extensions within the existing roadmap
 

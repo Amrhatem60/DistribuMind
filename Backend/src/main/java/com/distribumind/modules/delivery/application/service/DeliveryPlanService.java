@@ -6,18 +6,19 @@ import static com.distribumind.modules.delivery.presentation.dto.DeliveryPlanDto
 import com.distribumind.modules.audit.application.service.AuditService;
 import com.distribumind.modules.auth.api.CurrentUserFacade;
 import com.distribumind.modules.auth.api.DeliveryDrivers;
-import com.distribumind.modules.catalog.application.service.CatalogService;
 import com.distribumind.modules.customers.application.service.CustomerService;
 import com.distribumind.modules.delivery.infrastructure.persistence.DeliveryPlanRepository;
-import com.distribumind.modules.sales.api.SalesBilling;
-import com.distribumind.modules.sales.application.service.SalesOrderService;
+import com.distribumind.modules.inventory.api.RetryInventoryTransaction;
+import com.distribumind.modules.sales.application.service.ShipmentService;
+import com.distribumind.modules.sales.presentation.dto.ShipmentDtos.Shipment;
 import com.distribumind.shared.document.DocumentNumberService;
 import com.distribumind.shared.exception.ConflictException;
 import com.distribumind.shared.exception.NotFoundException;
 import java.math.BigDecimal;
-import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,24 +28,20 @@ public class DeliveryPlanService {
     private final WarehouseAccess access;
     private final DeliveryPlanRepository plans;
     private final DeliveryDrivers drivers;
-    private final SalesOrderService orders;
-    private final SalesBilling fulfilments;
+    private final ShipmentService shipments;
     private final CustomerService customers;
-    private final CatalogService catalog;
     private final DocumentNumberService numbers;
     private final CurrentUserFacade user;
     private final AuditService audit;
 
-    public DeliveryPlanService(WarehouseAccess access, DeliveryPlanRepository plans, DeliveryDrivers drivers, SalesOrderService orders,
-                               SalesBilling fulfilments, CustomerService customers, CatalogService catalog,
+    public DeliveryPlanService(WarehouseAccess access, DeliveryPlanRepository plans, DeliveryDrivers drivers,
+                               ShipmentService shipments, CustomerService customers,
                                DocumentNumberService numbers, CurrentUserFacade user, AuditService audit) {
         this.access = access;
         this.plans = plans;
         this.drivers = drivers;
-        this.orders = orders;
-        this.fulfilments = fulfilments;
+        this.shipments = shipments;
         this.customers = customers;
-        this.catalog = catalog;
         this.numbers = numbers;
         this.user = user;
         this.audit = audit;
@@ -77,21 +74,17 @@ public class DeliveryPlanService {
         if (plans.vehicleAlreadyPlanned(request.vehicleId(), request.plannedDate(), id)) {
             throw new ConflictException("Vehicle already has an active plan on this date");
         }
-        if (new HashSet<>(request.orderIds()).size() != request.orderIds().size()) {
-            throw new ConflictException("An order can appear only once in a plan");
+        if (request.shipmentIds().stream().distinct().count() != request.shipmentIds().size()) {
+            throw new ConflictException("A shipment can appear only once in a plan");
         }
         String number = numbers.next("DELIVERY_PLAN", "DEL", request.plannedDate());
         plans.create(id, number, request);
         int sequence = 1;
-        for (UUID orderId : request.orderIds()) {
-            var order = orders.get(orderId, false).order();
-            access.requireOperation(order.warehouseId(),"DELIVERY_COORDINATOR");
-            if (!"FULFILLED".equals(order.status()) || plans.orderAlreadyPlanned(orderId)) {
-                throw new ConflictException("Orders must be fully fulfilled and free of active delivery plans");
-            }
-            String address = customers.getForOrdering(order.customerId()).address();
+        for (UUID shipmentId : request.shipmentIds()) {
+            var packed = shipments.forPlanning(shipmentId);
+            String address = customers.getForOrdering(packed.customerId()).address();
             if (address == null || address.isBlank()) throw new ConflictException("A delivery address is required");
-            plans.addStop(id, orderId, sequence++, address, orderWeight(orderId));
+            plans.addStop(id, packed.orderId(), packed.id(), sequence++, address);
         }
         record(id, "DELIVERY_PLANNED", "Delivery plan " + number + " created");
         return get(id, false);
@@ -106,9 +99,11 @@ public class DeliveryPlanService {
         return advance(plan, "ASSIGNED");
     }
 
+    @RetryInventoryTransaction
     public Plan dispatch(UUID id) {
         plans.lockPlanning();
         var plan = find(id);
+        if ("DISPATCHED".equals(plan.status()) || "COMPLETED".equals(plan.status())) return plan;
         requireStatus(plan, "ASSIGNED");
         requireVehicle(plan.vehicleId());
         requireDriver(plan.driverId());
@@ -117,9 +112,14 @@ public class DeliveryPlanService {
         if (!"kg".equalsIgnoreCase(plan.capacityUnit()) || !positive(plan.capacity()) || !positive(volumeLimit)) {
             throw new ConflictException("Dispatch held. Enter verified vehicle load limits in kg and m3.");
         }
+        if (plan.stops().stream().anyMatch(stop -> stop.shipmentId() == null)) {
+            throw new ConflictException("Dispatch held. Historical plan requires shipment reconciliation.");
+        }
+        var packed = plan.stops().stream().map(Stop::shipmentId).map(shipments::forDispatch)
+                .collect(Collectors.toMap(Shipment::id, Function.identity()));
         var loads = plan.stops().stream()
-                .map(stop -> new StopLoad(stop.id(), fulfilments.read(stop.orderId(), false).items().stream()
-                        .map(item -> new LoadLine(item.productId(), item.quantity())).toList()))
+                .map(stop -> new StopLoad(stop.id(), stop.shipmentId(), packed.get(stop.shipmentId()).lines().stream()
+                        .map(line -> new LoadLine(line.productId(), line.quantity())).toList()))
                 .toList();
         if (loads.isEmpty() || loads.stream().anyMatch(load -> load.lines().isEmpty())) {
             throw new ConflictException("Dispatch held. Resolve missing shipment quantities for every stop.");
@@ -143,7 +143,7 @@ public class DeliveryPlanService {
                 weight = weight.add(line.quantity().multiply(measured.weightKg()));
                 volume = volume.add(line.quantity().multiply(measured.volumeM3()));
             }
-            measuredStops.add(new MeasuredStop(load.id(), weight, volume));
+            measuredStops.add(new MeasuredStop(load.id(), load.shipment(), weight, volume));
             totalWeight = totalWeight.add(weight);
             totalVolume = totalVolume.add(volume);
         }
@@ -156,27 +156,44 @@ public class DeliveryPlanService {
             throw new ConflictException("Vehicle " + exceeded + " limit exceeded (" + metrics
                     + "). Reduce the load or select an appropriately rated vehicle.");
         }
+        shipments.lockDispatchPools(List.copyOf(packed.values()));
         for (var stop : measuredStops) {
             plans.updateLoad(stop.id(), stop.weight(), stop.volume());
+            shipments.dispatch(stop.shipment(), stop.id());
+            plans.linkDispatch(stop.id(), stop.shipment());
         }
         record(id, "DELIVERY_CAPACITY_VERIFIED", "Verified load/limit: " + metrics);
         return advance(plan, "DISPATCHED");
     }
 
     private record LoadLine(UUID productId, BigDecimal quantity) {}
-    private record StopLoad(UUID id, List<LoadLine> lines) {}
-    private record MeasuredStop(UUID id, BigDecimal weight, BigDecimal volume) {}
+    private record StopLoad(UUID id, UUID shipment, List<LoadLine> lines) {}
+    private record MeasuredStop(UUID id, UUID shipment, BigDecimal weight, BigDecimal volume) {}
 
     private static boolean positive(BigDecimal value) {
         return value != null && value.signum() > 0;
     }
 
     public Plan finishStop(UUID id, UUID stopId, StopUpdate request) {
+        access.lockActiveRole("DELIVERY");
         plans.lockPlanning();
         var plan = get(id,true);
-        requireStatus(plan, "DISPATCHED");
         if (!actor().equals(plan.driverId())) throw new NotFoundException("Delivery stop not found for this driver");
-        if (!plans.finishStop(id, stopId, request)) throw new ConflictException("Only pending stops can be updated");
+        var stop = plan.stops().stream().filter(candidate -> candidate.id().equals(stopId)).findFirst()
+                .orElseThrow(() -> new NotFoundException("Delivery stop not found"));
+        if (stop.shipmentId() == null || !stop.shipmentId().equals(stop.fulfilmentId())) {
+            throw new ConflictException("Delivery held. Shipment custody evidence is missing.");
+        }
+        if (request.proofReference() == null || request.proofReference().isBlank()) {
+            throw new ConflictException("Provide a delivery proof or failure reference");
+        }
+        String proof = request.proofReference().strip();
+        if (request.result().name().equals(stop.status()) && proof.equals(stop.proofReference())) return plan;
+        requireStatus(plan, "DISPATCHED");
+        if (!plans.finishStop(id, stopId, new StopUpdate(request.result(), proof))) {
+            throw new ConflictException("Only pending stops can be updated");
+        }
+        shipments.recordOutcome(stop.shipmentId(), request.result() == StopResult.DELIVERED);
         audit.record(actor(), "DELIVERY_STOP_" + request.result().name(), "DELIVERY_STOP", stopId.toString(),
                 "Stop in delivery plan " + plan.number() + " updated");
         return get(id, true);
@@ -186,8 +203,8 @@ public class DeliveryPlanService {
         plans.lockPlanning();
         var plan = find(id);
         requireStatus(plan, "DISPATCHED");
-        if (plan.stops().isEmpty() || plan.stops().stream().anyMatch(stop -> "PENDING".equals(stop.status()))) {
-            throw new ConflictException("Complete all stops before completing the plan");
+        if (plan.stops().isEmpty() || plan.stops().stream().anyMatch(stop -> !"DELIVERED".equals(stop.status()))) {
+            throw new ConflictException("The plan stays held until every shipment is delivered or its custody is reconciled");
         }
         if (request != null && request.deliveryCost() != null) plans.recordCost(id, request.deliveryCost());
         return advance(plan, "COMPLETED");
@@ -202,18 +219,8 @@ public class DeliveryPlanService {
         return advance(plan, "CANCELLED");
     }
 
-    private BigDecimal orderWeight(UUID orderId) {
-        var items = fulfilments.read(orderId, false).items();
-        if (items.isEmpty()) return null;
-        BigDecimal load = BigDecimal.ZERO;
-        for (var item : items) {
-            var product = catalog.getProduct(item.productId());
-            BigDecimal weight = product.weight();
-            if (!product.dispatchDimensionsVerified() || !positive(weight)) return null;
-            load = load.add(weight.multiply(item.quantity()));
-        }
-        return load;
-    }
+    @Transactional(readOnly = true)
+    public List<Shipment> readyShipments() { return shipments.ready(); }
 
     private void requireDriver(UUID id) {
         if (drivers().stream().noneMatch(driver -> driver.id().equals(id))) {

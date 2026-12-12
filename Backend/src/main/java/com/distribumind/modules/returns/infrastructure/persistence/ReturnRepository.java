@@ -55,6 +55,21 @@ public class ReturnRepository {
         return jdbc.queryForObject("SELECT requested_by FROM returns WHERE id=?",UUID.class,id);
     }
 
+    public UUID inspector(UUID id) {
+        return jdbc.queryForObject("SELECT inspected_by FROM returns WHERE id=?", UUID.class, id);
+    }
+
+    public void recordInspector(UUID id, UUID actor) {
+        jdbc.update("UPDATE returns SET inspected_by=? WHERE id=?", actor, id);
+    }
+
+    public void custody(ReturnLine line, UUID warehouse, BigDecimal originalValue, UUID receiver) {
+        jdbc.update("""
+                INSERT INTO sales_return_custody(return_item_id,warehouse_id,disposition,quantity,original_value,received_by)
+                VALUES (?,?,?,?,?,?)
+                """, line.id(), warehouse, line.disposition(), line.quantity(), originalValue, receiver);
+    }
+
     public List<ReturnRecord> visible(UUID actor,boolean enterprise,boolean sales,boolean warehouse) {
         return jdbc.query("""
                 SELECT r.* FROM returns r JOIN customers c ON c.id=r.customer_id
@@ -89,14 +104,16 @@ public class ReturnRepository {
         return jdbc.queryForObject("""
                 SELECT COALESCE(SUM(item.quantity), 0) FROM return_items item JOIN returns ret ON ret.id = item.return_id
                 WHERE ret.invoice_id = ? AND item.fulfilment_item_id = ? AND item.disposition <> 'REJECTED'
-                  AND ret.status <> 'REJECTED' AND (NOT ? OR ret.status IN ('APPROVED', 'RECEIVED'))
+                  AND ret.status <> 'REJECTED' AND (NOT ? OR ret.status IN ('APPROVED', 'CREDITED')
+                        OR (ret.status='RECEIVED' AND NOT EXISTS (
+                            SELECT 1 FROM sales_return_custody custody WHERE custody.return_item_id=item.id)))
                 """, BigDecimal.class, invoice, fulfilmentItem, approvedOnly);
     }
 
     public BigDecimal receivedQuantity(UUID fulfilmentItem) {
         return jdbc.queryForObject("""
                 SELECT coalesce(sum(i.quantity),0) FROM return_items i JOIN returns r ON r.id=i.return_id
-                WHERE i.fulfilment_item_id=? AND r.status='RECEIVED' AND i.disposition<>'REJECTED'
+                WHERE i.fulfilment_item_id=? AND r.status IN ('RECEIVED','CREDITED') AND i.disposition<>'REJECTED'
                 """, BigDecimal.class, fulfilmentItem);
     }
 

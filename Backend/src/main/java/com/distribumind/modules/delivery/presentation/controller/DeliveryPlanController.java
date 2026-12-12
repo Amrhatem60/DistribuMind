@@ -24,6 +24,12 @@ public class DeliveryPlanController {
 
     public DeliveryPlanController(DeliveryPlanService service) { this.service = service; }
 
+    @GetMapping("/ready-shipments")
+    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    public List<com.distribumind.modules.sales.presentation.dto.ShipmentDtos.Shipment> readyShipments() {
+        return service.readyShipments();
+    }
+
     @GetMapping
     public List<Plan> list(Authentication auth, @RequestParam(defaultValue = "0") @Min(0) int page,
                            @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size,

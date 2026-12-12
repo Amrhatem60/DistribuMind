@@ -4,6 +4,9 @@ import static com.distribumind.modules.sales.presentation.dto.SalesOrderDtos.*;
 
 import com.distribumind.modules.sales.application.service.SalesOrderService;
 import com.distribumind.modules.sales.application.service.FulfilmentService;
+import com.distribumind.modules.sales.application.service.ShipmentService;
+import com.distribumind.modules.sales.presentation.dto.ShipmentDtos.PickRequest;
+import com.distribumind.modules.sales.presentation.dto.ShipmentDtos.Shipment;
 import com.distribumind.modules.sales.presentation.dto.FulfilmentDtos.Fulfilment;
 import com.distribumind.modules.sales.presentation.dto.FulfilmentDtos.IssueRequest;
 import jakarta.validation.Valid;
@@ -24,10 +27,12 @@ public class SalesOrderController {
     private static final Set<String> GLOBAL_READ = Set.of("ROLE_MANAGER", "ROLE_WAREHOUSE", "ROLE_FINANCE", "ROLE_DELIVERY_COORDINATOR");
     private final SalesOrderService orders;
     private final FulfilmentService fulfilments;
+    private final ShipmentService shipments;
 
-    public SalesOrderController(SalesOrderService orders, FulfilmentService fulfilments) {
+    public SalesOrderController(SalesOrderService orders, FulfilmentService fulfilments, ShipmentService shipments) {
         this.orders = orders;
         this.fulfilments = fulfilments;
+        this.shipments = shipments;
     }
 
     @GetMapping
@@ -61,10 +66,67 @@ public class SalesOrderController {
         return orders.confirm(id, request, manager(auth));
     }
 
+    @PostMapping("/{id}/credit-exceptions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    public CreditException requestCreditException(@PathVariable UUID id, @Valid @RequestBody CreditExceptionRequest request,
+                                                  Authentication auth) {
+        return orders.requestCreditException(id, request.reason(), manager(auth));
+    }
+
+    @PostMapping("/{id}/credit-exceptions/{requestId}/approve")
+    @PreAuthorize("hasRole('FINANCE')")
+    public CreditException approveCreditException(@PathVariable UUID id, @PathVariable UUID requestId) {
+        return orders.approveCreditException(id, requestId);
+    }
+
+    @GetMapping("/{id}/credit-exceptions")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','FINANCE')")
+    public List<CreditExceptionView> creditExceptions(@PathVariable UUID id) {
+        return orders.creditExceptions(id);
+    }
+
+    @GetMapping("/{id}/prepayments")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    public List<com.distribumind.modules.finance.api.PrepaidFunds.AvailablePayment> availablePayments(
+            @PathVariable UUID id, Authentication auth) {
+        return orders.availablePayments(id, manager(auth));
+    }
+
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
     public OrderDetail cancel(@PathVariable UUID id, @Valid @RequestBody Cancellation request, Authentication auth) {
         return orders.cancel(id, request.reason(), !manager(auth));
+    }
+
+    @PostMapping("/{id}/close-remainder")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    public OrderDetail closeRemainder(@PathVariable UUID id, @Valid @RequestBody Cancellation request, Authentication auth) {
+        return orders.closeRemainder(id, request.reason(), !manager(auth));
+    }
+
+    @GetMapping("/{id}/shipments")
+    public List<Shipment> shipments(@PathVariable UUID id, Authentication auth) {
+        orders.get(id, scoped(auth));
+        return shipments.forOrder(id);
+    }
+
+    @PostMapping("/{id}/shipments")
+    @PreAuthorize("hasRole('WAREHOUSE')")
+    public Shipment pick(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key, @Valid @RequestBody PickRequest request) {
+        return shipments.pick(id, key, request);
+    }
+
+    @PostMapping("/{id}/shipments/{shipmentId}/pack")
+    @PreAuthorize("hasRole('WAREHOUSE')")
+    public Shipment pack(@PathVariable UUID id, @PathVariable UUID shipmentId) {
+        return shipments.pack(id, shipmentId);
+    }
+
+    @PostMapping("/{id}/shipments/{shipmentId}/cancel")
+    @PreAuthorize("hasRole('WAREHOUSE')")
+    public Shipment cancelShipment(@PathVariable UUID id, @PathVariable UUID shipmentId) {
+        return shipments.cancel(id, shipmentId);
     }
 
     @PostMapping("/{id}/fulfil")

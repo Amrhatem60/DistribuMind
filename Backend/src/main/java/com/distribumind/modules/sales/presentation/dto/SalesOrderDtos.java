@@ -25,7 +25,21 @@ public final class SalesOrderDtos {
                               @NotNull @DecimalMin("0.001") @Digits(integer = 11, fraction = 3) BigDecimal quantity,
                               @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal discount) {}
 
-    public record Confirmation(@Size(max = 1000) String discountReason, @Size(max = 1000) String creditReason) {}
+    public record Confirmation(@Size(max = 1000) String discountReason, @Size(max = 1000) String creditReason,
+                               UUID paymentId, UUID creditExceptionId, UUID commandId,
+                               @jakarta.validation.constraints.PositiveOrZero Long expectedVersion) {
+        public Confirmation(String discountReason, String creditReason) {
+            this(discountReason, creditReason, null, null, null, null);
+        }
+    }
+
+    public record CreditExceptionRequest(@jakarta.validation.constraints.NotBlank @Size(max = 1000) String reason) {}
+
+    public record CreditException(UUID id, UUID orderId, UUID customerId, long orderVersion,
+                                  BigDecimal commercialAmount, BigDecimal projectedExposure, BigDecimal excess,
+                                  String reason, java.time.OffsetDateTime expiresAt) {}
+
+    public record CreditExceptionView(CreditException request, boolean approved) {}
 
     public record Cancellation(@jakarta.validation.constraints.NotBlank @Size(max = 1000) String reason) {}
 

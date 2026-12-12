@@ -66,12 +66,17 @@ public class FulfilmentService {
             if (!same) throw new ConflictException("This idempotency key was used for a different fulfilment");
             return result;
         }
+        throw new ConflictException("New stock issues require a packed shipment and verified vehicle dispatch");
+    }
+
+    Fulfilment dispatch(com.distribumind.modules.sales.presentation.dto.SalesOrderDtos.OrderSummary order, UUID key,
+                        List<com.distribumind.modules.sales.presentation.dto.ShipmentDtos.Line> packed) {
+        UUID orderId = order.id();
         if (!List.of("CONFIRMED", "PARTIALLY_FULFILLED").contains(order.status())) {
             throw new ConflictException("Only confirmed or partially fulfilled sales orders can be fulfilled");
         }
-        if (request.expectedVersion() != null && request.expectedVersion() != order.version()) {
-            throw new ConflictException("The sales order changed; refresh before posting another fulfilment");
-        }
+        var requested = new HashMap<UUID, BigDecimal>();
+        for (var line : packed) requested.put(line.orderItemId(), line.quantity());
         var items = orders.items(orderId);
         if (items.stream().filter(item -> requested.containsKey(item.id())).count() != requested.size()) {
             throw new ConflictException("An item does not belong to this sales order");
@@ -79,7 +84,7 @@ public class FulfilmentService {
 
         UUID actor = user.currentUserId().orElseThrow();
         String number = numbers.next("FULFILMENT", "FUL", LocalDate.now(ZoneId.of("Africa/Cairo")));
-        fulfilments.create(key, number, orderId, order.warehouseId(), actor, order.version(), request.expectedVersion());
+        fulfilments.create(key, number, orderId, order.warehouseId(), actor, order.version(), order.version());
         reservations.lockPools(orderId, items.stream().filter(item -> requested.containsKey(item.id()))
                 .map(item -> new InventoryFacade.StockKey(order.warehouseId(), item.productId())).toList());
         boolean completed = true;
@@ -89,8 +94,8 @@ public class FulfilmentService {
             if (quantity.compareTo(remaining) > 0) throw new ConflictException("Quantity exceeds the unfulfilled amount");
             if (quantity.compareTo(remaining) < 0) completed = false;
             if (quantity.signum() == 0) continue;
-            BigDecimal reserved = quantity.min(item.reservedQty());
-            if (reserved.signum() > 0) reservations.releaseOrderItem(key, item.id(), reserved);
+            if (quantity.compareTo(item.reservedQty()) > 0) throw new ConflictException("Packed stock exceeds order reservation");
+            reservations.releaseOrderItem(key, item.id(), quantity);
             UUID operation = inventory.issueForFulfilment(key, item.id(), item.productId(), order.warehouseId(), quantity);
             fulfilments.addLine(key, item.id(), item.productId(), quantity, operation, item.fulfilledQty());
         }

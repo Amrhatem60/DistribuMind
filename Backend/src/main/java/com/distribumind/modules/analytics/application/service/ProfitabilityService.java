@@ -60,7 +60,19 @@ public class ProfitabilityService {
                 SELECT COALESCE(SUM(amount), 0) FROM credit_notes WHERE status = 'APPROVED'
                   AND (created_at AT TIME ZONE 'Africa/Cairo')::date BETWEEN ? AND ?
                 """, BigDecimal.class, from, to);
-        return new Report(from, to, money(sales), cost, gross, margin, missing, products, deliveryCost, returns);
+        var value = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(custody.original_value) FILTER (WHERE item.disposition='RESTOCKABLE'),0) AS restored,
+                    COUNT(*) FILTER (WHERE item.disposition='RESTOCKABLE' AND custody.original_value IS NULL) AS missing,
+                    COUNT(*) FILTER (WHERE custody.disposition='DAMAGED') AS damaged
+                FROM credit_notes note JOIN return_items item ON item.return_id=note.return_id
+                LEFT JOIN sales_return_custody custody ON custody.return_item_id=item.id
+                WHERE note.status='APPROVED' AND (note.created_at AT TIME ZONE 'Africa/Cairo')::date BETWEEN ? AND ?
+                """, (row, index) -> new RestoredCost(row.getBigDecimal("restored"), row.getLong("missing"), row.getLong("damaged")),
+                from, to);
+        BigDecimal restored = value.missing() == 0 ? money(value.amount()) : null;
+        BigDecimal adjustedGross = gross == null || restored == null ? null : money(gross.subtract(returns).add(restored));
+        return new Report(from, to, money(sales), cost, gross, margin, missing, products, deliveryCost, returns,
+                restored, adjustedGross, value.missing(), value.damaged());
     }
 
     private BigDecimal money(BigDecimal amount) {
@@ -73,5 +85,9 @@ public class ProfitabilityService {
 
     public record Report(LocalDate from, LocalDate to, BigDecimal invoicedSales, BigDecimal costOfGoods,
                          BigDecimal grossProfit, BigDecimal grossMarginPercent, long linesWithoutCost,
-                         List<ProductProfit> products, BigDecimal recordedDeliveryCost, BigDecimal approvedReturnCredits) {}
+                         List<ProductProfit> products, BigDecimal recordedDeliveryCost, BigDecimal approvedReturnCredits,
+                         BigDecimal restoredSellableCost, BigDecimal grossAfterPostedReturns,
+                         long returnsWithoutCapturedCost, long damagedCustodyLines) {}
+
+    private record RestoredCost(BigDecimal amount, long missing, long damaged) {}
 }

@@ -41,7 +41,7 @@ export function ReturnsPage() {
   }
 
   return <div className="page-enter">
-    <div className="page-heading"><div><h1>Returns</h1><p>Inspect invoiced goods, approve credit and restock eligible items.</p></div>
+    <div className="page-heading"><div><h1>Returns</h1><p>Inspect and receive delivered goods before Finance approves credit.</p></div>
       {warehouse && <button className="primary-button" onClick={() => open('create')}>New return</button>}</div>
     {allowed ? <section className="panel module-panel">
       {error && <p role="alert" className="module-error">{error}</p>}
@@ -55,9 +55,9 @@ export function ReturnsPage() {
             <button className="secondary-button small-button" onClick={() => open('view', record)}>View</button>
             {warehouse && record.status === 'REQUESTED' &&
               <button className="secondary-button small-button" onClick={() => open('inspect', record)}>Inspect</button>}
-            {finance && record.status === 'INSPECTED' &&
-              <button className="secondary-button small-button" onClick={() => open('approve', record)}>Approve</button>}
-            {warehouse && record.status === 'APPROVED' &&
+            {finance && record.status === 'RECEIVED' &&
+              <button className="secondary-button small-button" onClick={() => open('approve', record)}>Approve credit</button>}
+            {warehouse && record.status === 'INSPECTED' &&
               <button className="secondary-button small-button" onClick={() => open('receive', record)}>Receive</button>}
           </div></td>
         </tr>) : <tr><td className="empty-cell" colSpan={6}>

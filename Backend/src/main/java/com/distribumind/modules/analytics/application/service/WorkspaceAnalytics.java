@@ -64,9 +64,9 @@ public class WorkspaceAnalytics {
         var receivables = jdbc.queryForList("""
                 WITH totals AS (
                   SELECT i.due_date, GREATEST(i.total_amount
-                    - COALESCE((SELECT SUM(a.allocated_amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id
+                    - COALESCE((SELECT SUM(a.allocated_amount) FROM sales_ar_payment_totals a JOIN payments p ON p.id=a.payment_id
                       WHERE a.invoice_id=i.id AND p.status='RECORDED'),0)
-                    - COALESCE((SELECT SUM(c.amount) FROM credit_notes c WHERE c.invoice_id=i.id AND c.status='APPROVED'),0),0) AS balance
+                    - COALESCE((SELECT SUM(c.applied) FROM sales_ar_credit_totals c WHERE c.invoice_id=i.id),0),0) AS balance
                   FROM invoices i WHERE i.status IN ('ISSUED','UNPAID','PARTIALLY_PAID','PAID','OVERDUE')
                 ), aged AS (SELECT CAST(? AS date)-due_date AS age, balance FROM totals WHERE balance>0)
                 SELECT CASE WHEN age<=0 THEN 'Current' WHEN age<=30 THEN '1–30 days' WHEN age<=60 THEN '31–60 days'
@@ -156,9 +156,9 @@ public class WorkspaceAnalytics {
         return jdbc.queryForList("""
                 WITH balances AS (
                     SELECT i.total_amount,
-                        LEAST(i.total_amount,COALESCE((SELECT SUM(a.allocated_amount) FROM payment_allocations a
+                        LEAST(i.total_amount,COALESCE((SELECT SUM(a.allocated_amount) FROM sales_ar_payment_totals a
                             JOIN payments p ON p.id=a.payment_id WHERE a.invoice_id=i.id AND p.status='RECORDED'),0)) AS paid,
-                        COALESCE((SELECT SUM(c.amount) FROM credit_notes c WHERE c.invoice_id=i.id AND c.status='APPROVED'),0) AS credit
+                        COALESCE((SELECT SUM(c.applied) FROM sales_ar_credit_totals c WHERE c.invoice_id=i.id),0) AS credit
                     FROM invoices i WHERE i.issue_date BETWEEN ? AND ? AND i.status IN
                 """ + ISSUED + """
                 ), totals AS (
