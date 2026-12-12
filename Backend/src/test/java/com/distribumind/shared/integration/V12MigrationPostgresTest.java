@@ -1,24 +1,23 @@
 package com.distribumind.shared.integration;
 
+import org.junit.jupiter.api.extension.RegisterExtension;
+
+
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@Testcontainers(disabledWithoutDocker = true)
 class V12MigrationPostgresTest {
-    @Container
-    static final PostgreSQLContainer<?> postgres =
-            new PostgreSQLContainer<>("postgres:16-alpine");
+    @RegisterExtension
+    static final DisposablePostgres postgres =
+            new DisposablePostgres("postgres:16-alpine");
 
     @Test
     void appliesAfterV11PreservesLegacyRowsAndSettingsAndProtectsNewMovements() {

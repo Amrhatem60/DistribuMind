@@ -41,7 +41,7 @@ public class AssistantQuota {
         jdbc.update("INSERT INTO assistant_usage_events(user_id) VALUES(?)", owner);
     }
 
-    @Scheduled(fixedDelay = 3600000, initialDelay = 3600000)
+    @Scheduled(fixedDelay = 3600000, initialDelayString = "${app.maintenance.prune-initial-delay-ms:3600000}")
     void prune() {
         jdbc.update("""
                 DELETE FROM assistant_usage_events

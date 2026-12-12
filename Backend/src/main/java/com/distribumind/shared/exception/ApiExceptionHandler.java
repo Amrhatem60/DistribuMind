@@ -15,6 +15,15 @@ public class ApiExceptionHandler {
  ResponseEntity<?> quota(org.springframework.web.server.ResponseStatusException e){
      return new ResponseEntity<>(Map.of("message",e.getReason()), e.getHeaders(), e.getStatusCode());
  }
+ @ExceptionHandler(org.springframework.dao.DataAccessException.class)
+ ResponseEntity<?> database(org.springframework.dao.DataAccessException error) {
+     for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+         if (cause instanceof java.sql.SQLException sql && "25006".equals(sql.getSQLState())) {
+             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "Application writes are on hold"));
+         }
+     }
+     throw error;
+ }
  @ExceptionHandler(NotFoundException.class) ResponseEntity<?> notFound(NotFoundException e){return ResponseEntity.status(404).body(Map.of("error",e.getMessage()));}
  @ExceptionHandler(ConflictException.class) ResponseEntity<?> conflict(ConflictException e){return ResponseEntity.status(409).body(Map.of("error",e.getMessage()));}
  @ExceptionHandler(IllegalArgumentException.class) ResponseEntity<?> badRequest(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("error",e.getMessage()));}

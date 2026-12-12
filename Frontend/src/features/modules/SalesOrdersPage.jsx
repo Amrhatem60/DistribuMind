@@ -151,7 +151,7 @@ function SalesOrderDialog({ action, detail, history, options, manager, onClose, 
         return
       }
       issueKey.current ||= crypto.randomUUID()
-      body = { items }
+      body = { items, expectedVersion: order.version }
     }
     try {
       const response = await apiRequest(draft ? path : `${path}/${action}`, {

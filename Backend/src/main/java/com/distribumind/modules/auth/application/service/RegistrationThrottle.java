@@ -52,7 +52,7 @@ public class RegistrationThrottle {
         if (retry != null && retry > 0) throw new Limited(retry);
     }
 
-    @Scheduled(fixedDelay = 3600000, initialDelay = 3600000)
+    @Scheduled(fixedDelay = 3600000, initialDelayString = "${app.maintenance.prune-initial-delay-ms:3600000}")
     void prune() {
         jdbc.update("DELETE FROM registration_rate_windows WHERE window_start < now() - interval '2 days'");
     }

@@ -16,7 +16,10 @@ const paths = { reviews: '/adjustments', balances: '/balances', movements: '/mov
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' })
 const label = value => value.replaceAll('_', ' ').toLowerCase().replace(/^./, char => char.toUpperCase())
 const actionTitle = { dispatch: 'Dispatch transfer', cancel: 'Cancel transfer', receive: 'Receive transfer', create: 'New transfer',
-  adjustment: 'Request stock adjustment', approve: 'Approve stock adjustment', reorder: 'Set reorder level' }
+  adjustment: 'Request stock adjustment', approve: 'Approve stock adjustment', reorder: 'Set reorder level',
+  reserve: 'Reserve stock', release: 'Approve release', revise: 'Revise quantities', close: 'Close transfer',
+  investigate: 'Record discrepancy', propose: 'Propose resolution', confirm_source: 'Confirm source evidence',
+  confirm_destination: 'Confirm destination evidence', approve_loss: 'Approve loss', resolve: 'Post disposition' }
 
 export function InventoryPage() {
   const roles = useOutletContext()?.roles || []
@@ -24,7 +27,7 @@ export function InventoryPage() {
   const manager = roles.includes('MANAGER')
   const canReadLedger = roles.some(role => ['ADMIN', 'MANAGER', 'PURCHASING', 'WAREHOUSE', 'FINANCE'].includes(role))
   const mayAdjust = manager || warehouseOperator
-  const views = ['balances', ...(canReadLedger ? ['movements'] : []), ...(mayAdjust ? ['transfers'] : []),
+  const views = ['balances', ...(canReadLedger ? ['movements'] : []), ...(mayAdjust || roles.includes('FINANCE') ? ['transfers'] : []),
     ...(warehouseOperator ? ['reviews'] : []),
     ...(mayAdjust || roles.includes('PURCHASING') ? ['reorder'] : [])]
   const [requestedView, setView] = useState('balances')
@@ -78,17 +81,22 @@ export function InventoryPage() {
   const products = lookup?.products ?? []
   const warehouses = [...(lookup?.warehouses ?? []), ...(lookup?.counterparts ?? [])]
   const columns = view === 'balances'
-    ? canReadLedger ? [...balanceColumns, ['averageCost', 'Average cost']]
+    ? canReadLedger ? [...balanceColumns, ['averageCost', 'Average cost'], ['carryingValue', 'Carrying value'],
+      ['valuationState', 'Valuation']]
       : balanceColumns.filter(([key]) => !['quantity', 'reservedQuantity'].includes(key))
     : view === 'movements' ? movementColumns : view === 'reorder' ? reorderColumns : view === 'reviews' ? reviewColumns : transferColumns
-  const showActions = warehouseOperator && ['transfers', 'reviews'].includes(view)
+  const showActions = view === 'transfers' || (warehouseOperator && view === 'reviews')
   const currentData = data?.view === view ? data : null
 
   function cellText(row, key) {
     const value = row[key]
     if (key === 'productId') return products.find(product => product.id === value)?.name || value
     if (key.toLowerCase().endsWith('warehouseid')) return warehouses.find(warehouse => warehouse.id === value)?.name || value
-    if (key === 'averageCost' && !row.averageCostKnown) return 'Unknown'
+    if (key === 'averageCost') return row.averageCostKnown ? Number(value).toFixed(6) : row.quantity === 0 ? '—' : 'Unknown'
+    if (key === 'carryingValue') return value == null
+      ? row.knownValueSubtotal == null ? 'Unavailable' : `EGP ${Number(row.knownValueSubtotal).toFixed(2)} known subtotal`
+      : `EGP ${Number(value).toFixed(2)}`
+    if (key === 'valuationState') return row.valuationHold || (value === 'KNOWN' ? 'Complete' : 'No stock')
     if (key === 'lowStock') return value ? 'Low stock' : 'Sufficient'
     if (key === 'items') return value.map(item =>
       `${products.find(product => product.id === item.productId)?.sku || item.productId} × ${item.quantity}`).join(', ')
@@ -98,9 +106,9 @@ export function InventoryPage() {
     return String(value)
   }
 
-  function open(action, record) {
+  function open(action, record, caseId) {
     setNotice('')
-    setOperation({ action, record })
+    setOperation({ action, record, caseId })
   }
 
   return <div className="page-enter">
@@ -142,6 +150,8 @@ export function InventoryPage() {
         <tbody>{currentData?.content.length ? currentData.content.map(row => <tr key={row.id ?? `${row.productId}-${row.warehouseId}`}>
           {columns.map(([key]) => <td key={key}>{cellText(row, key)}</td>)}
           {showActions && <td><div className="toolbar-actions">
+            {view === 'transfers' && <button className="secondary-button small-button"
+              onClick={() => open('details', row)}>Transfer details</button>}
             {(row.allowedActions || (row.canApprove ? ['approve'] : [])).map(action => <button key={action}
               className="secondary-button small-button" onClick={() => open(action, row)}>{actionTitle[action]}</button>)}
           </div></td>}
@@ -157,7 +167,9 @@ export function InventoryPage() {
         </div>
       </div>}
     </section>
-    {operation && <StockDialog {...operation} lookup={lookup} lookupError={lookupError}
+    {operation?.action === 'details' && <TransferDetails record={operation.record} products={products}
+      onClose={() => setOperation(null)} onCommand={open} />}
+    {operation && operation.action !== 'details' && <StockDialog key={operation.action} {...operation} lookup={lookup} lookupError={lookupError}
       onClose={() => setOperation(null)} onSaved={message => {
         setOperation(null)
         setNotice(message)
@@ -168,17 +180,66 @@ export function InventoryPage() {
   </div>
 }
 
-function StockDialog({ action, record, lookup, lookupError, onClose, onSaved }) {
+function TransferDetails({ record, products, onClose, onCommand }) {
+  const dialog = useRef(null)
+  useEffect(() => {
+    const node = dialog.current
+    node.showModal()
+    return () => { if (node.open) node.close() }
+  }, [])
+  const product = id => {
+    const line = record.items.find(item => item.id === id)
+    return products.find(p => p.id === line?.productId)?.name || line?.productId
+  }
+  const dispatch = record.history?.find(event => event.action === 'DISPATCH')
+  return <dialog className="modal procurement-dialog" ref={dialog} aria-labelledby="transfer-details" onCancel={onClose}>
+    <div className="modal-head"><h2 id="transfer-details">Transfer details</h2></div>
+    {record.hold && <p role="status">{record.hold}</p>}
+    {record.legacyClassification && <p>{label(record.legacyClassification)}</p>}
+    <p>{label(record.status)} {record.revision && '· Revision ' + record.revision}</p>
+    {dispatch && <p>Custodian {dispatch.evidence.custodian}. Handover evidence {dispatch.evidence.evidence}.</p>}
+    {record.custody?.length > 0 && <table className="data-table"><thead><tr>
+      <th>Product</th><th>Reserved</th><th>Dispatched</th><th>Remaining</th><th>Custody value</th>
+    </tr></thead><tbody>{record.custody.map(line => <tr key={line.lineId}>
+      <td>{product(line.lineId)}</td><td>{line.reservedQuantity}</td><td>{line.shippedQuantity ?? '—'}</td>
+      <td>{line.remainingQuantity ?? '—'}</td><td>{line.remainingValue == null ? '—' : 'EGP ' + line.remainingValue}</td>
+    </tr>)}</tbody></table>}
+    {record.discrepancies?.map(issue => <fieldset key={issue.id} className="procurement-line">
+      <legend>{label(issue.kind)} · {product(issue.lineId)}</legend>
+      <p>{issue.quantity} units · EGP {issue.value} · {issue.resolved ? 'Resolved' : 'Open'}</p>
+      <p>{issue.location} · {issue.evidence}</p>
+      <div className="toolbar-actions">{issue.allowedActions.map(action => <button key={action}
+        className="secondary-button small-button" onClick={() => onCommand(action.toLowerCase(), record, issue.id)}>
+        {actionTitle[action.toLowerCase()]}
+      </button>)}</div>
+    </fieldset>)}
+    {record.history?.length > 0 && <details><summary>Transfer history</summary><ul>
+      {record.history.map(event => <li key={event.id}>
+        {label(event.action)} · {dateTime.format(new Date(event.recordedAt))}
+        {event.evidence.evidence && ' · ' + event.evidence.evidence}
+        {event.lines.map(line => <div key={line.lineId}>{product(line.lineId)} · {line.quantity} units · EGP {line.value}</div>)}
+      </li>)}
+    </ul></details>}
+    <div className="modal-actions"><button className="secondary-button" onClick={onClose}>Back</button></div>
+  </dialog>
+}
+
+function StockDialog({ action, record, caseId, lookup, lookupError, onClose, onSaved }) {
   const dialog = useRef(null)
   const nextKey = useRef(1)
   const [lines, setLines] = useState([0])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [disposition, setDisposition] = useState('RECEIVE')
+  const commandKey = useRef(null)
   const adjustment = action === 'adjustment'
   const creating = action === 'create'
   const approving = action === 'approve'
   const reorder = action === 'reorder'
   const hasFields = adjustment || creating || reorder
+  const transferCommand = !hasFields && !approving && Boolean(record?.revision)
+  const withQuantity = ['receive', 'investigate', 'revise'].includes(action)
+  const evidenceRequired = transferCommand && !['reserve', 'release', 'revise'].includes(action)
   const products = lookup?.products.filter(product => product.status === 'ACTIVE') || []
   const assigned = lookup?.assigned.filter(warehouse => warehouse.operationalActive) ?? []
   const warehouses = creating ? lookup?.counterparts ?? [] : assigned
@@ -235,6 +296,18 @@ function StockDialog({ action, record, lookup, lookupError, onClose, onSaved }) 
       body = { productId: fields.get('productId'), warehouseId: fields.get('warehouseId'),
         reorderLevel: fields.get('reorderLevel'), targetQuantity: fields.get('targetQuantity') || null }
     }
+    if (transferCommand) {
+      path = '/transfers/' + record.id + '/commands/' + action.toUpperCase()
+      commandKey.current ||= crypto.randomUUID()
+      const entered = withQuantity ? record.items.filter(line => fields.get('qty-' + line.id) || fields.get('reject-' + line.id))
+        .map(line => ({ lineId: line.id, quantity: fields.get('qty-' + line.id) || '0',
+          rejectedQuantity: fields.get('reject-' + line.id) || null })) : null
+      if (withQuantity && !entered.length) { setError('Enter at least one line quantity.'); return }
+      body = { commandId: commandKey.current, revision: record.revision, caseId, lines: entered,
+        evidence: fields.get('evidence') || null, custodian: fields.get('custodian') || null,
+        location: fields.get('location') || null, kind: fields.get('kind') || null,
+        disposition: fields.get('disposition') || null, financeReviewerId: fields.get('financeReviewerId') || null }
+    }
     setSaving(true)
     try {
       const result = await apiRequest(`/inventory${path}`, { method, body: body && JSON.stringify(body) })
@@ -279,7 +352,39 @@ function StockDialog({ action, record, lookup, lookupError, onClose, onSaved }) 
           setLines(current => [...current, key])
         }}>Add item</button>
       </>}
-      {!hasFields && <p className="procurement-note">{{
+      {transferCommand && <div className="modal-fields">
+        {withQuantity && record.items.map(line => <div key={line.id} className="procurement-line modal-fields">
+          <label>{products.find(p => p.id === line.productId)?.name || line.productId}
+            <input type="number" name={'qty-' + line.id} min="0" step="0.001"
+              defaultValue={action === 'revise' ? line.quantity : undefined} />
+          </label>
+          {action === 'receive' && <label>Rejected or damaged quantity
+            <input type="number" name={'reject-' + line.id} min="0" step="0.001" /></label>}
+        </div>)}
+        {['receive', 'investigate'].includes(action) && <>
+          <label>Discrepancy type<select name="kind" required={action === 'investigate'}>
+            <option value="">Select if needed</option>
+            {(action === 'receive' ? ['DAMAGED', 'REJECTED'] : ['SHORT', 'DAMAGED', 'REJECTED', 'MISSING', 'UNKNOWN_CUSTODY'])
+              .map(kind => <option key={kind} value={kind}>{label(kind)}</option>)}
+          </select></label>
+          <label>Location or last known custody<input name="location" required={action === 'investigate'} maxLength={240} /></label>
+        </>}
+        {action === 'dispatch' && <label>Named custodian<input name="custodian" required maxLength={240} /></label>}
+        {action === 'propose' && <>
+          <label>Disposition<select name="disposition" value={disposition} onChange={event => setDisposition(event.target.value)}>
+            <option value="RECEIVE">Verified destination receipt</option>
+            <option value="RETURN">Return to source</option>
+            <option value="LOSS">Documented loss or damage disposition</option>
+          </select></label>
+          {disposition === 'LOSS' && <label>Independent Finance reviewer<select name="financeReviewerId" required>
+            <option value="">Select reviewer</option>
+            {record.financeReviewers.map(reviewer => <option key={reviewer.id} value={reviewer.id}>{reviewer.name}</option>)}
+          </select></label>}
+        </>}
+        {(evidenceRequired || action === 'revise') && <label>{action === 'revise' ? 'Updated notes' : 'Evidence or reason'}
+          <input name="evidence" required={evidenceRequired} maxLength={500} /></label>}
+      </div>}
+      {!hasFields && !transferCommand && <p className="procurement-note">{{
         dispatch: 'Dispatching deducts stock from the source warehouse.',
         receive: 'Receiving adds the dispatched stock to the destination warehouse.',
         cancel: 'Cancel this draft transfer?',

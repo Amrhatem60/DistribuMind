@@ -1,5 +1,9 @@
 package com.distribumind.modules.finance;
 
+import org.junit.jupiter.api.extension.RegisterExtension;
+import com.distribumind.shared.integration.DisposablePostgres;
+
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.distribumind.modules.audit.application.service.AuditService;
@@ -20,19 +24,15 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({CreditExposureService.class, ReceivablesRepository.class, SalesCommitmentRepository.class,
         CustomerService.class, CurrentUserService.class, AuditService.class})
-@Testcontainers(disabledWithoutDocker = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class CreditExposurePostgresIntegrationTest {
-    @Container
-    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    @RegisterExtension
+    static final DisposablePostgres postgres = new DisposablePostgres("postgres:16-alpine");
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {

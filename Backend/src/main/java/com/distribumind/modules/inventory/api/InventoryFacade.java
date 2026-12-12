@@ -1,14 +1,20 @@
 package com.distribumind.modules.inventory.api;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 public interface InventoryFacade {
-    boolean reserveStock(UUID productId, UUID warehouseId, BigDecimal quantity);
+    record StockKey(UUID warehouseId, UUID productId) {}
 
-    void releaseReservation(UUID productId, UUID warehouseId, BigDecimal quantity);
+    void lockStock(List<StockKey> keys);
 
-    BigDecimal issueForFulfilment(UUID fulfilmentId, UUID productId, UUID warehouseId, BigDecimal quantity);
+    boolean reserveStock(UUID command, UUID line, UUID productId, UUID warehouseId, BigDecimal quantity);
 
-    void restockReturn(UUID returnId, UUID productId, UUID warehouseId, BigDecimal quantity, BigDecimal originalCost);
+    boolean releaseReservation(UUID command, UUID line, UUID productId, UUID warehouseId, BigDecimal quantity);
+
+    UUID issueForFulfilment(UUID fulfilmentId, UUID line, UUID productId, UUID warehouseId, BigDecimal quantity);
+
+    void restockReturn(UUID returnId, UUID line, UUID productId, UUID warehouseId,
+                       BigDecimal quantity, BigDecimal originalValue);
 }

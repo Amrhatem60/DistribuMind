@@ -1,4 +1,8 @@
 package com.distribumind.modules.sales;
+
+import org.junit.jupiter.api.extension.RegisterExtension;
+import com.distribumind.shared.integration.DisposablePostgres;
+
 import com.distribumind.shared.integration.WarehouseFixture;
 
 import static com.distribumind.modules.pricing.presentation.dto.PriceListDtos.*;
@@ -70,9 +74,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -83,16 +84,15 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         FulfilmentService.class, FulfilmentRepository.class, PricingService.class, PriceListRepository.class,
         CreditExposureService.class, SalesCommitmentRepository.class, ReceivablesRepository.class,
         BillingService.class, BillingRepository.class, SalesBillingRepository.class,
-        InventoryService.class, WarehouseService.class, CatalogService.class, CustomerService.class,
+        InventoryService.class, com.distribumind.modules.inventory.application.service.InventoryPosting.class, WarehouseService.class, CatalogService.class, CustomerService.class,
         CurrentUserService.class, AuditService.class, DocumentNumberService.class, SystemSettingsService.class,
         DeliveryDriverDirectory.class, DeliveryPlanService.class, DeliveryPlanRepository.class, ProfitabilityService.class,
         ReturnService.class, ReturnRepository.class, ScenarioCalculator.class, ScenarioService.class,
         ScenarioResultRepository.class, PlanningService.class})
-@Testcontainers(disabledWithoutDocker = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class SalesWorkflowPostgresIntegrationTest {
-    @Container
-    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    @RegisterExtension
+    static final DisposablePostgres postgres = new DisposablePostgres("postgres:16-alpine");
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -122,7 +122,7 @@ class SalesWorkflowPostgresIntegrationTest {
     }
 
     @Test
-    void confirmsWithAuditedOverridesAndIssuesPartialStockExactlyOnce() {
+    void confirmsWithAuditedOverridesAndIssuesPartialStockExactlyOnce() throws Exception {
         UUID user = jdbc.queryForObject("""
                 INSERT INTO users (email, full_name, password_hash)
                 VALUES ('manager@workflow.test', 'Test manager', 'unused fixture') RETURNING id
@@ -149,8 +149,8 @@ class SalesWorkflowPostgresIntegrationTest {
                 VALUES ('SALES-SKU','Product',?,?,2,0.25,true) RETURNING id
                 """, UUID.class, unit, category);
         jdbc.update("""
-                INSERT INTO stock_balances(id,product_id,warehouse_id,quantity,updated_at,avg_cost,avg_cost_known)
-                VALUES (gen_random_uuid(),?,?,8,now(),9,true)
+                INSERT INTO stock_balances(id,product_id,warehouse_id,quantity,updated_at,avg_cost,avg_cost_known, valuation_state,known_value)
+                VALUES (gen_random_uuid(),?,?,8,now(),9,true,'KNOWN',72)
                 """, product, warehouse);
         pricing.save(null, new ListRequest("Wholesale", null, null, null, true,
                 List.of(new TierRequest(product, BigDecimal.ZERO, new BigDecimal("20.00")))));
@@ -171,9 +171,18 @@ class SalesWorkflowPostgresIntegrationTest {
         assertEquals(new BigDecimal("7.000"), reorder.suggestedReplenishment());
 
         UUID key = UUID.randomUUID();
-        IssueRequest first = new IssueRequest(List.of(new IssueLine(draft.items().get(0).id(), new BigDecimal("2"))));
-        assertEquals(new BigDecimal("9.0000"), fulfilments.post(id, key, first).items().get(0).unitCost());
+        long originalVersion = orders.get(id, false).order().version();
+        var issueLines = List.of(new IssueLine(draft.items().get(0).id(), new BigDecimal("2")));
+        IssueRequest first = new IssueRequest(issueLines, originalVersion);
+        assertEquals(new BigDecimal("9.000000"), fulfilments.post(id, key, first).items().get(0).unitCost());
         assertEquals(key, fulfilments.post(id, key, first).id());
+        assertThrows(ConflictException.class, () -> fulfilments.post(id, UUID.randomUUID(), first));
+        assertThrows(ConflictException.class, () -> fulfilments.post(id, key, new IssueRequest(issueLines, originalVersion + 1)));
+        WarehouseFixture.account(jdbc, "unassigned-b1@example.test", "WAREHOUSE");
+        WarehouseFixture.login("unassigned-b1@example.test", "WAREHOUSE");
+        assertThrows(com.distribumind.shared.exception.NotFoundException.class, () -> fulfilments.post(id, key, first));
+        WarehouseFixture.login(actorEmail, roles);
+        assertNull(fulfilments.forOrder(id, false).get(0).items().get(0).unitCost());
         assertEquals("PARTIALLY_FULFILLED", orders.get(id, false).order().status());
         assertEquals(new BigDecimal("6.000"), inventory.balances(product, warehouse).get(0).quantity());
         assertEquals(new BigDecimal("3.000"), inventory.balances(product, warehouse).get(0).reservedQuantity());
@@ -315,5 +324,44 @@ class SalesWorkflowPostgresIntegrationTest {
                         "newUnitCost", 8, "newLeadDays", 2)).metrics().stream()
                 .anyMatch(metric -> metric.name().equals("Comparable purchase spend")
                         && metric.baselineValue().compareTo(new BigDecimal("90")) == 0));
+
+        var pendingReturn = returns.create(new Request(invoiceId, "Second returned unit",
+                List.of(new RequestLine(fulfilmentLineId, BigDecimal.ONE))));
+        returns.inspect(pendingReturn.id(), new Inspection(List.of(new InspectionLine(
+                pendingReturn.items().get(0).id(), Disposition.RESTOCKABLE, warehouse, "Unopened"))));
+        WarehouseFixture.login("finance@workflow.test", "FINANCE");
+        returns.approve(pendingReturn.id());
+        WarehouseFixture.login(actorEmail, roles);
+        var competing = orders.saveDraft(null, new DraftRequest(customer, warehouse, LocalDate.now(), null,
+                PaymentType.CREDIT, List.of(new LineRequest(product, BigDecimal.ONE, BigDecimal.ZERO))), false);
+        orders.confirm(competing.order().id(), new Confirmation("Promo", null), true);
+        UUID competingKey = UUID.randomUUID();
+        var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var returnPost = workers.submit(() -> {
+                WarehouseFixture.login(actorEmail, roles);
+                return returns.receive(pendingReturn.id());
+            });
+            var fulfilPost = workers.submit(() -> {
+                WarehouseFixture.login(actorEmail, roles);
+                return fulfilments.post(competing.order().id(), competingKey, new IssueRequest(List.of(
+                        new IssueLine(competing.items().get(0).id(), BigDecimal.ONE))));
+            });
+            assertEquals("RECEIVED", returnPost.get(10, java.util.concurrent.TimeUnit.SECONDS).status());
+            assertEquals("POSTED", fulfilPost.get(10, java.util.concurrent.TimeUnit.SECONDS).status());
+        } finally {
+            workers.shutdownNow();
+        }
+        assertEquals(new BigDecimal("36.000000"), inventory.balances(product, warehouse).get(0).carryingValue());
+        assertEquals(new BigDecimal("0.000"), inventory.balances(product, warehouse).get(0).reservedQuantity());
+        assertEquals(0, BigDecimal.ZERO.compareTo(jdbc.queryForObject("""
+                SELECT sum(carrying_value_delta) FROM inventory_operations
+                WHERE source_id IN (?,?) AND event IN ('ISSUE_OUT','RETURN_IN')
+                """, BigDecimal.class, competingKey, pendingReturn.id())));
+        assertEquals(2, jdbc.queryForObject("""
+                SELECT count(*) FROM audit_events
+                WHERE (action='SALES_FULFILMENT_POSTED' AND entity_id=?)
+                   OR (action='RETURN_RECEIVED' AND entity_id=?)
+                """, Integer.class, competingKey.toString(), pendingReturn.id().toString()));
     }
 }

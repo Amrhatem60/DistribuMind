@@ -25,11 +25,12 @@ public class PurchaseOrderService {
  private final PurchaseOrderRepository orders; private final SupplierRepository suppliers; private final ProductRepository products;
  private final com.distribumind.shared.approval.IndependentApproval reviews;
  private final ReceivingPlanService plans;
+ private final ReplacementCommitments replacements;
  private final AuditService audit;
  private final CurrentUserFacade currentUser;
  public PurchaseOrderService(WarehouseAccess access, PurchaseOrderRepository orders, SupplierRepository suppliers, ProductRepository products,
-                             AuditService audit, CurrentUserFacade currentUser, com.distribumind.shared.approval.IndependentApproval reviews, ReceivingPlanService plans) {
-  this.reviews=reviews; this.plans=plans;
+                             AuditService audit, CurrentUserFacade currentUser, com.distribumind.shared.approval.IndependentApproval reviews, ReceivingPlanService plans, ReplacementCommitments replacements) {
+  this.reviews=reviews; this.plans=plans; this.replacements=replacements;
         this.access = access;
   this.orders = orders;
   this.suppliers = suppliers;
@@ -37,15 +38,17 @@ public class PurchaseOrderService {
   this.audit = audit;
   this.currentUser = currentUser;
  }
- public PurchaseOrderResponse create(PurchaseOrderRequest r){validateDates(r.orderDate(),r.expectedDeliveryDate()); Supplier s=activeSupplier(r.supplierId()); PurchaseOrder po=new PurchaseOrder(generateNumber(),s,r.orderDate(),r.expectedDeliveryDate(),clean(r.notes())); po.preparedBy(access.actor());addItems(po,r.items()); return response(orders.save(po));}
- public PurchaseOrderResponse update(UUID id,PurchaseOrderRequest r){PurchaseOrder po=lock(id);ensureDraft(po);validateDates(r.orderDate(),r.expectedDeliveryDate());po.update(activeSupplier(r.supplierId()),r.orderDate(),r.expectedDeliveryDate(),clean(r.notes()));po.preparedBy(access.actor());addItems(po,r.items());return response(po);}
+ public PurchaseOrderResponse create(PurchaseOrderRequest r){validateDates(r.orderDate(),r.expectedDeliveryDate()); Supplier s=activeSupplier(r.supplierId()); PurchaseOrder po=new PurchaseOrder(generateNumber(),s,r.orderDate(),r.expectedDeliveryDate(),clean(r.notes())); po.preparedBy(access.actor());addItems(po,r.items()); return response(orders.saveAndFlush(po));}
+ public PurchaseOrderResponse update(UUID id,PurchaseOrderRequest r){PurchaseOrder po=lock(id);ensureDraft(po);if(replacements.hasLinks(id))throw new ConflictException("Create a new draft to change linked replacement terms");validateDates(r.orderDate(),r.expectedDeliveryDate());po.update(activeSupplier(r.supplierId()),r.orderDate(),r.expectedDeliveryDate(),clean(r.notes()));po.preparedBy(access.actor());addItems(po,r.items());orders.flush();return response(po);}
  @Transactional(readOnly=true) public Page<PurchaseOrderResponse> list(Pageable pageable){return (procurementOversight() ? orders.findAll(pageable) : orders.findForWorker(access.actor(),PageRequest.of(pageable.getPageNumber(),pageable.getPageSize()))).map(this::response);}
  @Transactional(readOnly=true) public PurchaseOrderResponse get(UUID id){if (!procurementOversight() && !orders.workerCanRead(id,access.actor())) throw WarehouseAccess.missing(); return response(find(id));}
- public PurchaseOrderResponse submit(UUID id){PurchaseOrder po=lock(id);requireStatus(po,PurchaseOrderStatus.DRAFT,"Only draft purchase orders can be submitted");reviews.request("PO_APPROVAL",id,"PURCHASING",null,java.util.List.of(commercialTerms(po),plans.pending(id)));po.setStatus(PurchaseOrderStatus.SUBMITTED);return response(po);}
+ public PurchaseOrderResponse submit(UUID id){replacements.lockForApproval(id);PurchaseOrder po=lock(id);replacements.requireReady(id,false);requireStatus(po,PurchaseOrderStatus.DRAFT,"Only draft purchase orders can be submitted");reviews.request("PO_APPROVAL",id,"PURCHASING",null,java.util.List.of(commercialTerms(po),plans.pending(id)));po.setStatus(PurchaseOrderStatus.SUBMITTED);return response(po);}
  public PurchaseOrderResponse approve(UUID id) {
+  replacements.lockForApproval(id);
   PurchaseOrder po = lock(id);
   requireStatus(po, PurchaseOrderStatus.SUBMITTED, "Only submitted purchase orders can be approved");
   if (access.actor().equals(po.getPreparedBy())) throw new ConflictException("A different manager must approve this order");
+  replacements.requireReady(id,true);
   UUID plan = plans.pending(id);
   reviews.lockParticipants("PO_APPROVAL", id, reviews.requester("RECEIVING_PLAN", plan));
   reviews.approve("PO_APPROVAL",id,"MANAGER",java.util.List.of(commercialTerms(po),plan));
@@ -57,6 +60,9 @@ public class PurchaseOrderService {
  public PurchaseOrderResponse cancel(UUID id, boolean manager) {
   PurchaseOrder po = lock(id);
   PurchaseOrderStatus status = po.getStatus();
+  if (status.allowsReceiving() && plans.hasCompensation(id)) {
+   throw new ConflictException("Close the corrected order through independent receiving reconciliation");
+  }
   if (status == PurchaseOrderStatus.DRAFT || status == PurchaseOrderStatus.SUBMITTED
           || (manager && status == PurchaseOrderStatus.APPROVED)) {
    po.setStatus(PurchaseOrderStatus.CANCELLED);
@@ -115,7 +121,7 @@ public class PurchaseOrderService {
   var lines = po.getItems().stream().filter(i -> commercial || quantities.containsKey(i.getId())).map(i -> {
    var qty = commercial ? i.getQuantity() : quantities.get(i.getId());
    return new ItemResponse(i.getId(),i.getProduct().getId(),i.getProduct().getName(),i.getProduct().getSku(),qty,
-           commercial ? i.getUnitCost() : null,commercial ? i.getLineTotal() : null,commercial ? plans.outstanding(i) : null);
+           commercial ? i.getUnitCost() : null,commercial ? i.getLineTotal() : null,commercial ? plans.outstanding(i) : null,plans.totals(i,commercial));
   }).toList();
   return new PurchaseOrderResponse(po.getId(),po.getPoNumber(),po.getSupplier().getId(),po.getSupplier().getName(),
           po.getOrderDate(),po.getExpectedDeliveryDate(),commercial ? po.getNotes() : null,po.getStatus().name(),

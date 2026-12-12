@@ -13,7 +13,10 @@ import java.util.UUID;
 public final class FulfilmentDtos {
     private FulfilmentDtos() {}
 
-    public record IssueRequest(@NotEmpty List<@NotNull @Valid IssueLine> items) {}
+    public record IssueRequest(@NotEmpty List<@NotNull @Valid IssueLine> items,
+                               @jakarta.validation.constraints.PositiveOrZero Long expectedVersion) {
+        public IssueRequest(List<IssueLine> items) { this(items, null); }
+    }
 
     public record IssueLine(@NotNull UUID orderItemId,
                             @NotNull @DecimalMin("0.001") @Digits(integer = 11, fraction = 3) BigDecimal quantity) {}

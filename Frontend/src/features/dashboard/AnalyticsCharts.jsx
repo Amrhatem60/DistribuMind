@@ -72,7 +72,13 @@ export default function AnalyticsCharts({ report, period, loading, failed }) {
     {report && <div className="analytics-current">
       <div className="kpi-card"><CircleDollarSign size={20}/><span>Outstanding receivables</span><strong>{currency.format(report.current.receivables)}</strong><small>Current issued invoice balance</small></div>
       <div className="kpi-card"><Layers3 size={20}/><span>Pending sales orders</span><strong>{number.format(report.current.pendingSales)}</strong><small>Draft, confirmed or partially fulfilled</small></div>
-      <div className="kpi-card"><PackageSearch size={20}/><span>Known-cost stock value</span><strong>{currency.format(report.current.inventoryValue)}</strong><small>{report.current.unvaluedBalances ? `${report.current.unvaluedBalances} balances with unknown cost` : 'Current stock at captured average cost'}</small></div>
+      <div className="kpi-card"><PackageSearch size={20}/><span>{report.current.unvaluedBalances ? 'Known stock value subtotal' : 'Stock carrying value'}</span><strong>{(report.current.inventoryValue ?? report.current.inventoryKnownValueSubtotal) == null ? 'Unavailable' : currency.format(report.current.inventoryValue ?? report.current.inventoryKnownValueSubtotal)}</strong><small>{report.current.unvaluedBalances ? `${report.current.unvaluedBalances} balances with incomplete valuation` : 'Current warehouse carrying value'}</small></div>
+      <div className="kpi-card"><PackageSearch size={20}/><span>In-transit carrying value</span>
+        <strong>{currency.format(report.current.inTransitKnownValueSubtotal ?? 0)}</strong>
+        <small>{report.current.unvaluedTransitTransfers
+          ? 'Known subtotal. Some legacy transfers lack supported value.'
+          : report.current.companyInventoryValue == null ? 'Company value incomplete'
+            : 'Company inventory value ' + currency.format(report.current.companyInventoryValue)}</small></div>
     </div>}
     <div className="analytics-grid">
       <ChartCard {...cards} wide title="Invoiced revenue" description="Issued invoice value by issue date, before return credits" rows={revenue} empty="Issued invoices in the selected period appear here."><Trend data={revenue} series={[[ 'revenue','Invoiced revenue' ]]} money area/></ChartCard>

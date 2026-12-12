@@ -1,5 +1,7 @@
 ﻿# DistribuMind Phase 3 business requirements
 
+Use the [Academic Release V1.0 roadmap](DISTRIBUMIND_ACADEMIC_RELEASE_ROADMAP.md) for active scope and ordering. This register preserves the underlying P3 identifiers, business rules, formulas, and research. The wider approved product extensions are retained for the [Commercial Release roadmap](DISTRIBUMIND_COMMERCIAL_READINESS_ROADMAP.md). Satisfy applicable integrity and authorization gates for every selected workflow.
+
 [Evidence, policies and research](DISTRIBUMIND_FULL_BUSINESS_AUDIT.md) · [States and role ownership](DISTRIBUMIND_PHASE3_WORKFLOW_AND_RBAC.md) · [Contracts](DISTRIBUMIND_PHASE3_ARCHITECTURE_BLUEPRINT.md) · [Schema](DISTRIBUMIND_PHASE3_DATABASE_DESIGN.md) · [Tests](DISTRIBUMIND_PHASE3_ACCEPTANCE_TEST_PLAN.md)
 
 The scope is single-entity B2B operational ERP and decision support for the academic baseline. Stakeholders are sales representatives, purchasing staff, warehouse workers and managers, coordinators/drivers, finance, administrators and management. Egyptian desk research supports exploring these needs; workflow prevalence, current SME tools, pricing and adoption require owner discovery. Example figures throughout are synthetic.
@@ -35,7 +37,7 @@ Each row links the rule and current evidence, proposed behavior and actors, and 
 | P3-06 ATP and allocation, expansion P0/P1 high | BR-ALLOC-001–003, M08, S05/S06. Sales and planners. | Compare alternatives, document cost/provenance and obtain consent. Revalidate all supply and bookings at commit. | T02/T10, P3-01–04, D05 and OD02. Missing distances/costs route to manual. |
 | P3-07 Inventory and supplier intelligence, expansion P1/P2 high | BR-INV-007/008, BR-PO-004–006, BR-PLAN-003, M04/M05/M13, S01/S07/S15/S18/S19/S26/S27. | Replenishment suggestions, cost and lot visibility, supplier metrics. EOQ only with calibrated costs. | T08/T10. P3-02, D01/OD03. Classifications and supplier bands research pending local validation. |
 | P3-08 Financial and commercial intelligence, expansion P1/P2 high | BR-PRICE-002, BR-FIN-002–009, BR-KPI-001/002, M09/M12/M14, S08–S10/S16/S19/S25/S28. | As-of aging, collections, dated cash assumptions, pricing floor and margin, economic scenarios. Operational subledger and export. | T06/T08/T10. P3-03, D06/OD04. Signed approvals, no statutory claims. |
-| P3-09 Fleet and route intelligence, expansion P1/P2 high | BR-LOG-005/006, BR-KPI-002, M11/M12, S11. Coordinator and Finance. | Manual sequence/verified heuristic first, optimizer optional. Compare service, cost and feasible capacity with versioned matrix. | T07/T08/T10. P3-04, D04/D07. Data, licensing and privacy review. |
+| P3-09 Fleet and route intelligence, expansion P1/P2 high | BR-LOG-005/006, BR-KPI-002, M11/M12, S11. Coordinator and Finance. | Manual sequence and verified heuristic first. Approved package G adds basic optimization after input and solver gates. Compare service, cost and feasible capacity with versioned matrix. | T07/T08/T10. P3-04, D04/D07. Data, licensing and privacy review. |
 | P3-10 Forecast planning, expansion P1 medium/high | BR-PLAN-001–003, M13, S12/S20. Purchasing/planners. | Observations, simple baselines and chronological test per horizon, approved replenishment suggestions. Fallback with reason when sample sparse. | T08/T10. P3-02/07, OD03. Stockout censored periods and missing records. |
 | P3-11 AI and scenario governance, expansion P1 with P0 scope high | BR-AI-001–003, BR-KPI-001, M12/M14/M15, S13/S14/S23. Managers and Finance. | Authorized versioned facts, read-only calculations, advisory explanations, ownership and recovery. | T09–T11. P3-01 and applicable read model, D07/D08. Prompt/data boundaries and unavailable provider. |
 
@@ -135,3 +137,11 @@ Use M14's six existing models as candidates for regression. New models preserve 
 | OD03 | Start with min/max and measured actual lead time, defer statistical buffers and XYZ bands until data and thresholds reviewed. |
 | OD04 | Operational AR and analytics with external AP/GL boundary. Approve data ownership, export/reconciliation and policy for shortage, future insolvency indicators and local compliance separately. |
 
+## Owner-approved product extensions
+
+The [product requirements backlog](DISTRIBUMIND_PRODUCT_REQUIREMENTS_BACKLOG.md) records eleven future packages with status, dependencies, gates and acceptance outcomes. These extend the product while preserving the existing business rule register, deterministic formulas, approvals and release sequence.
+
+- Personnel and fleet records separate identities, job roles and operational evidence from security permissions. Documents and cards require an authorized source event and preserve historical issue snapshots.
+- Advanced BI includes the approved OR and optimization package. Modeling and solver execution require separately validated objectives, hard constraints, reproducible inputs and truthful solver statuses. Mathematical results remain independent of AI explanations.
+- Future AI execution, shared approvals, executive views and organization settings use current authorization and cannot confer additional scope. Existing advisory rules remain authoritative pending a reviewed execution policy update.
+- The approved [design system](DISTRIBUMIND_DESIGN_SYSTEM.md) applies to all new surfaces. The [commercial roadmap](DISTRIBUMIND_COMMERCIAL_READINESS_ROADMAP.md) carries the owner-provided legal/security research gate and the production acceptance sequence.

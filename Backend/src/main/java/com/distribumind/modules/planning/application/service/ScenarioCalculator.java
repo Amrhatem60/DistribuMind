@@ -84,10 +84,13 @@ public class ScenarioCalculator {
         BigDecimal change = number(inputs, "volumeChangePercent", new BigDecimal("-100"), HUNDRED.multiply(BigDecimal.TEN));
         var snapshot = jdbc.queryForMap("""
                 SELECT COALESCE(SUM(item.quantity), 0) AS units, COALESCE(SUM(item.line_total), 0) AS revenue,
-                    SUM(ROUND(item.quantity * issued.unit_cost, 2)) AS cost,
-                    COUNT(*) FILTER (WHERE issued.unit_cost IS NULL) AS lines_without_cost
+                    SUM(CASE WHEN op.id IS NOT NULL THEN -op.carrying_value_delta * item.quantity / issued.quantity
+                        ELSE ROUND(item.quantity * issued.unit_cost, 2) END) AS cost,
+                    COUNT(*) FILTER (WHERE CASE WHEN op.id IS NOT NULL THEN op.carrying_value_delta IS NULL
+                        ELSE issued.unit_cost IS NULL END) AS lines_without_cost
                 FROM invoice_items item JOIN invoices invoice ON invoice.id = item.invoice_id
                 LEFT JOIN fulfilment_items issued ON issued.id = item.fulfilment_item_id
+                LEFT JOIN inventory_operations op ON op.id=issued.inventory_operation_id
                 WHERE item.product_id = ? AND invoice.issue_date BETWEEN ? AND ?
                   AND invoice.status IN ('ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'OVERDUE')
                 """, id(inputs, "productId"), period.from(), period.to());
@@ -117,7 +120,7 @@ public class ScenarioCalculator {
         UUID warehouse = id(inputs, "warehouseId");
         var snapshot = jdbc.queryForList("""
                 SELECT COALESCE(balance.quantity, 0) AS on_hand,
-                    CASE WHEN balance.avg_cost_known THEN balance.avg_cost END AS average_cost,
+                    CASE WHEN balance.valuation_state='KNOWN' THEN balance.known_value END AS carrying_value,
                     COALESCE((SELECT SUM(item.accepted_quantity) FROM goods_receipt_items item
                         JOIN goods_receipts receipt ON receipt.id = item.goods_receipt_id
                         JOIN purchase_order_items line ON line.id = item.purchase_order_item_id
@@ -129,9 +132,7 @@ public class ScenarioCalculator {
                 """, period.from(), period.to(), product, warehouse).stream().findFirst()
                 .orElseThrow(() -> new ConflictException("Select an existing product and warehouse"));
         BigDecimal onHand = decimal(snapshot.get("on_hand"));
-        BigDecimal openingCost = decimal(snapshot.get("average_cost"));
-        BigDecimal opening = openingCost != null ? onHand.multiply(openingCost)
-                : onHand.signum() == 0 ? BigDecimal.ZERO : null;
+        BigDecimal opening = onHand.signum() == 0 ? BigDecimal.ZERO : decimal(snapshot.get("carrying_value"));
         BigDecimal oldSpend = oldQty.multiply(oldPrice);
         BigDecimal newSpend = newQty.multiply(newPrice);
         return outcome(period, snapshot, List.of(

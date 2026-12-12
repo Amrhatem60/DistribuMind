@@ -1,4 +1,5 @@
 package com.distribumind.modules.sales.application.service;
+import com.distribumind.modules.inventory.api.RetryInventoryTransaction;
 import com.distribumind.modules.warehouses.application.service.WarehouseAccess;
 
 import static com.distribumind.modules.sales.presentation.dto.FulfilmentDtos.*;
@@ -45,6 +46,7 @@ public class FulfilmentService {
     }
 
     @Transactional
+    @RetryInventoryTransaction
     public Fulfilment post(UUID orderId, UUID key, IssueRequest request) {
         var order = orders.find(orderId, true).orElseThrow(() -> new NotFoundException("Sales order not found"));
         access.requireOperation(order.warehouseId(),"WAREHOUSE");
@@ -58,6 +60,7 @@ public class FulfilmentService {
         if (previous.isPresent()) {
             var result = previous.get();
             boolean same = result.orderId().equals(orderId) && result.items().size() == requested.size()
+                    && java.util.Objects.equals(fulfilments.requestedVersion(key), request.expectedVersion())
                     && result.items().stream().allMatch(item ->
                     item.quantity().compareTo(requested.getOrDefault(item.orderItemId(), BigDecimal.ZERO)) == 0);
             if (!same) throw new ConflictException("This idempotency key was used for a different fulfilment");
@@ -66,6 +69,9 @@ public class FulfilmentService {
         if (!List.of("CONFIRMED", "PARTIALLY_FULFILLED").contains(order.status())) {
             throw new ConflictException("Only confirmed or partially fulfilled sales orders can be fulfilled");
         }
+        if (request.expectedVersion() != null && request.expectedVersion() != order.version()) {
+            throw new ConflictException("The sales order changed; refresh before posting another fulfilment");
+        }
         var items = orders.items(orderId);
         if (items.stream().filter(item -> requested.containsKey(item.id())).count() != requested.size()) {
             throw new ConflictException("An item does not belong to this sales order");
@@ -73,7 +79,9 @@ public class FulfilmentService {
 
         UUID actor = user.currentUserId().orElseThrow();
         String number = numbers.next("FULFILMENT", "FUL", LocalDate.now(ZoneId.of("Africa/Cairo")));
-        fulfilments.create(key, number, orderId, order.warehouseId(), actor);
+        fulfilments.create(key, number, orderId, order.warehouseId(), actor, order.version(), request.expectedVersion());
+        reservations.lockPools(orderId, items.stream().filter(item -> requested.containsKey(item.id()))
+                .map(item -> new InventoryFacade.StockKey(order.warehouseId(), item.productId())).toList());
         boolean completed = true;
         for (var item : items) {
             BigDecimal remaining = item.quantity().subtract(item.fulfilledQty());
@@ -82,9 +90,9 @@ public class FulfilmentService {
             if (quantity.compareTo(remaining) < 0) completed = false;
             if (quantity.signum() == 0) continue;
             BigDecimal reserved = quantity.min(item.reservedQty());
-            if (reserved.signum() > 0) reservations.releaseOrderItem(item.id(), reserved);
-            BigDecimal cost = inventory.issueForFulfilment(key, item.productId(), order.warehouseId(), quantity);
-            fulfilments.addLine(key, item.id(), item.productId(), quantity, cost, item.fulfilledQty());
+            if (reserved.signum() > 0) reservations.releaseOrderItem(key, item.id(), reserved);
+            UUID operation = inventory.issueForFulfilment(key, item.id(), item.productId(), order.warehouseId(), quantity);
+            fulfilments.addLine(key, item.id(), item.productId(), quantity, operation, item.fulfilledQty());
         }
         orders.transition(orderId, completed ? "FULFILLED" : "PARTIALLY_FULFILLED");
         audit.record(actor, "SALES_FULFILMENT_POSTED", "FULFILMENT", key.toString(), "Fulfilment " + number + " posted");

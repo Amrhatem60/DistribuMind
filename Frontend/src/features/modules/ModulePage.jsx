@@ -1,3 +1,4 @@
+import ReceiptIntegrityDialog from './ReceiptIntegrityDialog'
 import WarehouseAssignmentsDialog from './WarehouseAssignmentsDialog'
 import ReceivingPlanDialog from './ReceivingPlanDialog'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -169,7 +170,7 @@ export function ModulePage({moduleKey,title}){
   setProcurementDialog({action,record})
  }
 
- return <div className="page-enter"><div className="page-heading"><div><div className="eyebrow">WORKSPACE / {title.toUpperCase()}</div><h1>{title}</h1><p>{descriptions[moduleKey]}</p></div><div className="heading-actions">{moduleKey==='products'&&<Link className="secondary-button" to="/products/units">Units</Link>}{moduleKey==='units'&&<Link className="secondary-button" to="/products">Products</Link>}{resource?.create&&canCreate&&<button className="primary-button" onClick={()=>{setEditing(null);setOptions({});setError('');setSuccess('');setModal(true)}}><Plus size={17}/> Add record</button>}{canCreateProcurement&&<button className="primary-button" onClick={()=>openProcurement({key:'create',label:createProcurementLabel})}><Plus size={17}/> {createProcurementLabel}</button>}</div></div>
+ return <div className="page-enter"><div className="page-heading"><div><div className="eyebrow">WORKSPACE / {title.toUpperCase()}</div><h1>{title}</h1><p>{descriptions[moduleKey]}</p></div><div className="heading-actions">{moduleKey==='purchase-orders'&&roles.includes('FINANCE')&&<button className="secondary-button" onClick={()=>openProcurement({key:'correctionQueue',label:'Procurement reviews'})}>Procurement reviews</button>}{moduleKey==='products'&&<Link className="secondary-button" to="/products/units">Units</Link>}{moduleKey==='units'&&<Link className="secondary-button" to="/products">Products</Link>}{resource?.create&&canCreate&&<button className="primary-button" onClick={()=>{setEditing(null);setOptions({});setError('');setSuccess('');setModal(true)}}><Plus size={17}/> Add record</button>}{canCreateProcurement&&<button className="primary-button" onClick={()=>openProcurement({key:'create',label:createProcurementLabel})}><Plus size={17}/> {createProcurementLabel}</button>}</div></div>
  {!resource?<section className="panel module-unavailable"><h2>Backend feature not available</h2><p>This screen does not have a connected backend endpoint yet. Demo rows and local-only edits have been removed so this page cannot be mistaken for live business data.</p></section>:<>
  {!loading&&!error&&<StatStrip items={moduleKey==='vehicles'?[['Registered vehicles',total],['Active',rows.filter(row=>row.active).length],['Inactive',rows.filter(row=>!row.active).length]]:[['Matching records',total.toLocaleString()],['Records shown',filtered.length],...(resource.paged&&pages>0?[['Page',`${page+1} of ${pages}`]]:[])]}/>}
  {resource.demand&&!loading&&!error&&<Suspense fallback={<p role="status">Loading demand chart…</p>}><DemandComparison rows={filtered}/></Suspense>}
@@ -182,8 +183,9 @@ export function ModulePage({moduleKey,title}){
  <div className="table-footer"><span>Showing <b>{filtered.length}</b> loaded records · <b>{total}</b> total</span><div><button onClick={()=>setPage(value=>Math.max(0,value-1))} disabled={!resource.paged||page<=0||loading}>Previous</button><button className="current-page" aria-current="page">{page+1}</button><button onClick={()=>setPage(value=>Math.min(pages-1,value+1))} disabled={!resource.paged||page+1>=pages||loading}>Next</button></div></div></section>
  </>}
  {assignmentSite&&<WarehouseAssignmentsDialog warehouse={assignmentSite} onClose={()=>setAssignmentSite(null)} onChanged={load}/>}
- {procurementDialog&&['allocate','reviewPlan','approve'].includes(procurementDialog.action.key)&&<ReceivingPlanDialog {...procurementDialog} onClose={()=>setProcurementDialog(null)} onSaved={message=>{setProcurementDialog(null);setSuccess(message);load()}}/>}
- {procurementDialog&&!['allocate','reviewPlan','approve'].includes(procurementDialog.action.key)&&<ProcurementDialog moduleKey={moduleKey} {...procurementDialog}
+ {procurementDialog&&['allocate','reconcile','reviewPlan','approve'].includes(procurementDialog.action.key)&&<ReceivingPlanDialog {...procurementDialog} onClose={()=>setProcurementDialog(null)} onSaved={message=>{setProcurementDialog(null);setSuccess(message);load()}}/>}
+ {procurementDialog&&['corrections','correctionQueue','replacement'].includes(procurementDialog.action.key)&&<ReceiptIntegrityDialog {...procurementDialog} onClose={()=>{setProcurementDialog(null);load()}} onSaved={message=>{setProcurementDialog(null);setSuccess(message);load()}}/>}
+ {procurementDialog&&!['allocate','reconcile','reviewPlan','approve','corrections','correctionQueue','replacement'].includes(procurementDialog.action.key)&&<ProcurementDialog moduleKey={moduleKey} {...procurementDialog}
   onClose={()=>setProcurementDialog(null)}
   onSaved={message=>{setProcurementDialog(null);setSuccess(message);load()}}/>}
  {creditCustomer&&<CreditDialog customer={creditCustomer} onClose={()=>setCreditCustomer(null)}

@@ -1,5 +1,7 @@
 ﻿# DistribuMind Implementation Progress
 
+Historical Phase 2 snapshot. For current scope and evidence, see the [Academic Release V1.0 roadmap](DISTRIBUMIND_ACADEMIC_RELEASE_ROADMAP.md), [Phase 3.0-A closure](DISTRIBUMIND_PHASE3_CLOSURE_PROGRESS.md) and [B4 handover](DISTRIBUMIND_PHASE3_0B_B4_HANDOVER.md). The module rows below record their original implementation dates and statuses.
+
 **Phase:** 2 — implementation in progress  
 **Updated:** 2026-12-07  
 **Verification rule:** A module is not complete until frontend, backend, database, required AI, and tests are verified end to end. Current statuses are intentionally conservative.

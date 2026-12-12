@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -23,14 +24,25 @@ public class SalesOrderReservationService {
         this.inventory = inventory;
     }
 
+    public void lockPools(UUID orderId, List<InventoryFacade.StockKey> keys) {
+        jdbc.queryForList("""
+                SELECT id FROM sales_order_items WHERE sales_order_id=? ORDER BY product_id,id FOR UPDATE
+                """, UUID.class, orderId);
+        inventory.lockStock(keys);
+    }
+
     public boolean reserveOrderItem(UUID orderItemId, BigDecimal quantity) {
+        return reserveOrderItem(UUID.randomUUID(), orderItemId, quantity);
+    }
+
+    public boolean reserveOrderItem(UUID command, UUID orderItemId, BigDecimal quantity) {
         validateQuantity(quantity);
         OrderItem item = findForUpdate(orderItemId);
         if (quantity.compareTo(item.quantity().subtract(item.reservedQuantity())) > 0) {
             throw new ConflictException("Reservation exceeds the order item's unreserved quantity");
         }
 
-        if (!inventory.reserveStock(item.productId(), item.warehouseId(), quantity)) {
+        if (!inventory.reserveStock(command, orderItemId, item.productId(), item.warehouseId(), quantity)) {
             return false;
         }
 
@@ -46,13 +58,19 @@ public class SalesOrderReservationService {
     }
 
     public void releaseOrderItem(UUID orderItemId, BigDecimal quantity) {
+        releaseOrderItem(UUID.randomUUID(), orderItemId, quantity);
+    }
+
+    public void releaseOrderItem(UUID command, UUID orderItemId, BigDecimal quantity) {
         validateQuantity(quantity);
         OrderItem item = findForUpdate(orderItemId);
         if (quantity.compareTo(item.reservedQuantity()) > 0) {
             throw new ConflictException("Cannot release more than the order item's reserved quantity");
         }
 
-        inventory.releaseReservation(item.productId(), item.warehouseId(), quantity);
+        if (!inventory.releaseReservation(command, orderItemId, item.productId(), item.warehouseId(), quantity)) {
+            return;
+        }
         int updated = jdbc.update("""
                 UPDATE sales_order_items
                 SET reserved_qty = reserved_qty - ?

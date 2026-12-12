@@ -81,6 +81,14 @@ public class PurchaseOrderController {
     return plans.propose(id,proposal);
   }
 
+  @PostMapping("/{id}/receiving-reconciliation")
+  @PreAuthorize("hasRole('PURCHASING')")
+  @ResponseStatus(HttpStatus.CREATED)
+  public UUID reconcile(@PathVariable UUID id,@Valid @RequestBody
+      com.distribumind.modules.procurement.application.service.ReceivingPlanService.ReconciliationRequest request) {
+    return plans.proposeReconciliation(id,request);
+  }
+
   @PostMapping("/{id}/receiving-plans/{revision}/approve")
   @PreAuthorize("hasRole('MANAGER')")
   @ResponseStatus(HttpStatus.NO_CONTENT)
