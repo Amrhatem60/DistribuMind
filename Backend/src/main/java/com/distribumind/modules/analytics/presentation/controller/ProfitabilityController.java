@@ -17,7 +17,7 @@ public class ProfitabilityController {
     }
 
     @GetMapping("/api/v1/analytics/profitability")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SUPER_ADMIN')")
     public ProfitabilityService.Report profitability(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {

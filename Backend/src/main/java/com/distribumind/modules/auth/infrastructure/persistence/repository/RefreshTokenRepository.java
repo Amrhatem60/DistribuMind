@@ -16,6 +16,19 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
+    boolean existsByTokenHashAndUserIdAndRevokedAtIsNullAndExpiresAtAfter(String tokenHash, UUID userId, Instant now);
+
+    @Modifying
+    @Query(value = """
+            WITH RECURSIVE chain AS (
+                SELECT id,replaced_by FROM refresh_tokens WHERE token_hash = :hash AND user_id = :userId
+                UNION SELECT t.id,t.replaced_by FROM refresh_tokens t JOIN chain c ON c.replaced_by = t.id
+                WHERE t.user_id = :userId
+            )
+            UPDATE refresh_tokens SET revoked_at = :now WHERE id IN (SELECT id FROM chain) AND revoked_at IS NULL
+            """, nativeQuery = true)
+    int revokeSessionChain(@Param("hash") String hash, @Param("userId") UUID userId, @Param("now") Instant now);
+
     @Modifying
     @Query("""
             update RefreshToken token

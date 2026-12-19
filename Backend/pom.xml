@@ -23,6 +23,12 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>org.ojalgo</groupId>
+            <artifactId>ojalgo</artifactId>
+            <version>55.2.0</version>
+        </dependency>
+
         <!-- Spring Boot REST API -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

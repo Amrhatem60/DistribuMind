@@ -14,6 +14,7 @@ import com.distribumind.shared.approval.IndependentApproval;
 import com.distribumind.shared.document.DocumentNumberService;
 import com.distribumind.shared.exception.ConflictException;
 import com.distribumind.shared.exception.NotFoundException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -41,10 +42,13 @@ public class BillingService implements ReturnBilling {
     private final WarehouseAccess access;
     private final IndependentApproval reviews;
     private final SettlementRepository settlements;
+    private final InvoiceIssuerBrand invoiceBrand;
+    private final ObjectMapper json;
 
     public BillingService(BillingRepository billing, SalesBilling sales, CustomerService customers,
                           DocumentNumberService numbers, AuditService audit, CurrentUserFacade user, WarehouseAccess access,
-                          IndependentApproval reviews, SettlementRepository settlements) {
+                          IndependentApproval reviews, SettlementRepository settlements,
+                          InvoiceIssuerBrand invoiceBrand, ObjectMapper json) {
         this.billing = billing;
         this.sales = sales;
         this.customers = customers;
@@ -54,6 +58,8 @@ public class BillingService implements ReturnBilling {
         this.access = access;
         this.reviews = reviews;
         this.settlements = settlements;
+        this.invoiceBrand = invoiceBrand;
+        this.json = json;
     }
 
     @Transactional(readOnly = true)
@@ -68,11 +74,30 @@ public class BillingService implements ReturnBilling {
 
     @Transactional(readOnly = true)
     public InvoiceDetail invoice(UUID id, boolean scoped) {
+        Invoice invoice = visibleInvoice(id, scoped);
+        return scoped ? new InvoiceDetail(invoice,billing.invoiceLines(invoice.id()),List.of()) : detail(invoice);
+    }
+
+    @Transactional(readOnly = true)
+    public InvoiceDocument invoiceDocument(UUID id, boolean scoped) {
+        Invoice invoice = visibleInvoice(id, scoped);
+        String snapshot = billing.printableSnapshot(id)
+                .orElseThrow(() -> new NotFoundException("Printable invoice is unavailable until issue"));
+        try {
+            return new InvoiceDocument(json.readTree(snapshot), invoice.effectiveStatus(),
+                    new InvoiceSettlementSummary(invoice.allocated(), invoice.approvedCredits(),
+                            invoice.outstanding(), LocalDate.now(ZoneId.of("Africa/Cairo"))));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException failure) {
+            throw new IllegalStateException("Invoice snapshot is unreadable", failure);
+        }
+    }
+
+    private Invoice visibleInvoice(UUID id, boolean scoped) {
         Invoice invoice = findInvoice(id, false);
         if (scoped && !actor().equals(customers.getForOrdering(invoice.customerId()).salesRepId())) {
             throw new NotFoundException("Invoice not found");
         }
-        return scoped ? new InvoiceDetail(invoice,billing.invoiceLines(invoice.id()),List.of()) : detail(invoice);
+        return invoice;
     }
 
     public InvoiceDetail createInvoice(InvoiceRequest request) {
@@ -112,6 +137,7 @@ public class BillingService implements ReturnBilling {
         Integer capturedTerms = sales.read(invoice.salesOrderId(), false).termsDays();
         int terms = capturedTerms == null ? customer.paymentTermsDays() : capturedTerms;
         billing.issue(id, today, today.plusDays(terms), invoice.total().signum() == 0 ? "PAID" : "UNPAID");
+        billing.capturePrintableSnapshot(id, json.valueToTree(invoiceBrand.identity()).toString(), terms);
         if (invoice.total().signum() > 0) {
             billing.prepaidForOrder(invoice.salesOrderId()).ifPresent(prepaid -> {
                 if (prepaid.remaining().compareTo(invoice.total()) < 0) {

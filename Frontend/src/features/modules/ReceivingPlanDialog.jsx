@@ -1,7 +1,9 @@
+import { useI18n } from '../../i18n/LocaleProvider'
 import { useEffect, useRef, useState } from 'react'
 import { apiRequest } from '../../services/api'
 
 export default function ReceivingPlanDialog({ record, action, onClose, onSaved }) {
+  const {t:tr,error:localError}=useI18n('operations')
   const dialog = useRef(null)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -50,33 +52,33 @@ export default function ReceivingPlanDialog({ record, action, onClose, onSaved }
   }
   return <dialog className="modal procurement-dialog" ref={dialog} aria-labelledby="receiving-title"
     onCancel={event => { event.preventDefault(); if (!saving) onClose() }}>
-    <form onSubmit={submit}><div className="modal-head"><h2 id="receiving-title">{action.label} · {record.poNumber}</h2></div>
-      {!data && !error && <p role="status">Loading receiving plan…</p>}
+    <form onSubmit={submit}><div className="modal-head"><h2 id="receiving-title">{tr(action.label)} · {record.poNumber}</h2></div>
+      {!data && !error && <p role="status">{tr("Loading receiving plan…")}</p>}
       {data && proposing && <>
-        {reconciling && <div className="modal-fields"><label>Reconciliation outcome<select value={disposition} onChange={event => setDisposition(event.target.value)}><option value="REALLOCATE">Approve new receiving authority</option><option value="CLOSE">Close remaining commitment</option></select></label><label>Supplier commitment evidence<input name="commitmentEvidence" required maxLength={500} /></label></div>}
-        {!closing && <><div className="modal-fields"><label>Default receiving warehouse<select name="default"><option value="">Select per line</option>
+        {reconciling && <div className="modal-fields"><label>{tr("Reconciliation outcome")}<select value={disposition} onChange={event => setDisposition(event.target.value)}><option value="REALLOCATE">{tr("Approve new receiving authority")}</option><option value="CLOSE">{tr("Close remaining commitment")}</option></select></label><label>{tr("Supplier commitment evidence")}<input name="commitmentEvidence" required maxLength={500} /></label></div>}
+        {!closing && <><div className="modal-fields"><label>{tr("Default receiving warehouse")}<select name="default"><option value="">{tr("Select per line")}</option>
           {sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label></div>
-        <p className="procurement-note">Leave a line blank to send its outstanding quantity to the default warehouse. For a split, enter the full outstanding quantity across its destinations.</p>
+        <p className="procurement-note">{tr("Leave a line blank to send its outstanding quantity to the default warehouse. For a split, enter the full outstanding quantity across its destinations.")}</p>
         {sites.length > 0 && record.items.map(line => <fieldset className="procurement-line modal-fields" key={line.id}>
-          <legend>{line.sku} · {line.outstandingQuantity} outstanding</legend>
+          <legend>{line.sku} · {line.outstandingQuantity}{" "+tr("outstanding")}</legend>
           {sites.map(site => <label key={site.id}>{site.name}<input type="number" min="0.001" max={line.outstandingQuantity}
             step="0.001" name={`${line.id}-${site.id}`} /></label>)}
         </fieldset>)}
-        {!sites.length && <p role="status" className="procurement-note">{data.warehouses.length ? "Your assigned warehouses are awaiting activation. Ask an administrator to open Warehouses, assign an active primary manager and activate operations." : "You have no receiving warehouse assignment. Ask an administrator to open Warehouses and add your Purchasing account to an operational warehouse."}</p>}
+        {!sites.length && <p role="status" className="procurement-note">{data.warehouses.length ? tr("Your assigned warehouses are awaiting activation. Ask an administrator to open Warehouses, assign an active primary manager and activate operations.") : tr("You have no receiving warehouse assignment. Ask an administrator to open Warehouses and add your Purchasing account to an operational warehouse.")}</p>}
         </>}
-        <div className="modal-fields"><label>Reason for this decision<input required name="reason" maxLength={500} /></label></div>
+        <div className="modal-fields"><label>{tr("Reason for this decision")}<input required name="reason" maxLength={500} /></label></div>
       </>}
-      {data && !proposing && !pending && <p role="status">Purchasing must submit a receiving plan before approval.</p>}
+      {data && !proposing && !pending && <p role="status">{tr("Purchasing must submit a receiving plan before approval.")}</p>}
       {data?.history.map(revision => <details key={revision.id} open={revision.id === pending?.id}>
         <summary>{revision.state} · {revision.reason}</summary>
-        {revision.reconciliationAction && <p>{revision.reconciliationAction === 'CLOSE' ? 'Close commitment' : 'Approve new receiving authority'} ? Previous state {revision.priorStatus} ? Evidence {revision.commitmentEvidence}</p>}
+        {revision.reconciliationAction && <p>{revision.reconciliationAction === 'CLOSE' ? tr("Close commitment") : tr("Approve new receiving authority")}{" "+tr("? Previous state")+" "}{revision.priorStatus}{" "+tr("? Evidence")+" "}{revision.commitmentEvidence}</p>}
         <ul>{revision.allocations.map(row => <li key={row.lineId + row.warehouseId}>
           {record.items.find(line => line.id === row.lineId)?.sku ?? row.lineId} · {data.warehouses.find(site => site.id === row.warehouseId)?.name ?? row.warehouseId} · {row.quantity}
         </li>)}</ul></details>)}
-      {error && <p role="alert" className="error-text">{error}</p>}
-      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Close</button>
+      {error && <p role="alert" className="error-text">{localError(error)}</p>}
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>{tr("Close")}</button>
         <button className="primary-button" disabled={saving || !data || (proposing ? !closing && !sites.length : !pending)}>
-          {saving ? 'Saving…' : proposing ? 'Submit allocation' : 'Approve'}
+          {saving ? tr("Saving…") : proposing ? tr("Submit allocation") : tr("Approve")}
         </button></div>
     </form></dialog>
 }

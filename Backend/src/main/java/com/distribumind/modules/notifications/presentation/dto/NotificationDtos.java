@@ -5,5 +5,6 @@ import java.util.UUID;
 
 public final class NotificationDtos {
     private NotificationDtos() {}
-    public record NotificationResponse(UUID id, String type, String message, boolean read, Instant createdAt) {}
+    public record NotificationResponse(UUID id, String type, String message, boolean read, Instant createdAt,
+                                       String title, String priority) {}
 }

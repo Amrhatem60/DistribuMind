@@ -250,7 +250,7 @@ public class ReturnService {
         return find(id, false);
     }
 
-    private boolean enterprise() { return access.hasRole("MANAGER") || access.hasRole("FINANCE"); }
+    private boolean enterprise() { return access.financialOversight(); }
     private void requireSites(List<UUID> sites) {
         if (sites.isEmpty()) throw WarehouseAccess.missing();
         for (UUID site : sites) access.requireOperation(site,"WAREHOUSE");

@@ -1,0 +1,7 @@
+.risk-workspace .risk-stress-actions {display:flex;gap:.5rem;flex-wrap:wrap;margin:.75rem 0;}
+.risk-workspace textarea {width:100%;min-height:12rem;border:1px solid #c7d5e2;padding:.6rem;font:inherit;}
+.risk-histogram {display:grid;grid-template-columns:repeat(auto-fit,minmax(28px,1fr));gap:.4rem;align-items:end;min-height:150px;padding:1rem .25rem;border-bottom:1px solid #dbe5ed;}
+.risk-histogram>div {display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:.25rem;height:145px;min-width:0;}
+.risk-histogram i {display:block;width:85%;max-width:52px;background:#315d87;min-height:0;}
+.risk-histogram small,.risk-histogram span {font-size:.7rem;overflow-wrap:anywhere;text-align:center;}
+.risk-inline .ap-kpis {margin-top:.5rem;}

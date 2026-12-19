@@ -1,0 +1,6 @@
+.modal.invoice-document-dialog { width: min(1010px, calc(100vw - 28px)); }
+.invoice-preview { margin-top: 14px; }
+.invoice-preview .invoice-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.invoice-preview p { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 8px 0; }
+.invoice-preview iframe { display: block; width: 100%; height: min(65vh, 850px); min-height: 340px; border: 1px solid var(--line); border-radius: 7px; background: white; }
+@media (max-width: 540px) { .invoice-preview iframe { min-height: 280px; } }

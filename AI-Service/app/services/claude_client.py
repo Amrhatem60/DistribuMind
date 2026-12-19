@@ -3,7 +3,7 @@ from typing import Any
 
 from anthropic import AsyncAnthropic, AnthropicError
 
-from app.config import settings
+from app.config import configured_value, settings
 
 
 class ClaudeConfigurationError(RuntimeError):
@@ -402,12 +402,12 @@ class ClaudeClient:
         if self._client is None:
             api_key = settings.anthropic_api_key
 
-            if api_key is None or not api_key.get_secret_value().strip():
+            if not configured_value(api_key):
                 raise ClaudeConfigurationError(
                     "ANTHROPIC_API_KEY is missing."
                 )
 
-            if not settings.anthropic_model.strip():
+            if not configured_value(settings.anthropic_model):
                 raise ClaudeConfigurationError(
                     "ANTHROPIC_MODEL is missing."
                 )

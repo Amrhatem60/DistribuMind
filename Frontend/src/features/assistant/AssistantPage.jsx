@@ -1,14 +1,54 @@
 import { useEffect, useRef, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import { ArrowUp, Bot, Copy, MessageSquare, Pencil, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { apiRequest } from '../../services/api'
 import { ResponseSource } from '../../components/WorkspacePrimitives'
+import { Trend, qty } from '../intelligence/reportUi'
+import { useI18n } from '../../i18n/LocaleProvider'
+import { translate } from '../../i18n/locale.js'
+import '../intelligence/intelligence.css'
+import './assistantAnalysis.css'
 
 const base = '/assistant/conversations'
-const suggestions = ['Summarize this month’s invoiced sales.', 'How many stock positions are at their reorder level?',
-  'What are our current outstanding receivables?', 'Summarize current delivery performance.']
-const time = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZone:'Africa/Cairo'})
-const number = new Intl.NumberFormat(undefined,{maximumFractionDigits:2})
+const suggestions = ['Summarize this month’s dashboard.', 'Which stock positions are below reorder?',
+  'Summarize current delivery performance.', 'Explain the transportation demo and its savings.']
+const oversightSuggestions = ['What are our best-selling products this month?', 'Which customers have the highest overdue balances?',
+  'What is our gross contribution this month?']
+const pvExample = 'What is the present value of EGP 100,000 collected after 6 months at a 25% annual effective rate, with cost:90000 today?'
+
+const destinations = {
+  '/demand-planning': ['Demand Forecasting', ['MANAGER']],
+  '/operations-research': ['Decision Intelligence', ['MANAGER','ADMIN','SUPER_ADMIN']],
+  '/what-if': ['What-If', ['MANAGER']],
+  '/invoices': ['Invoices', ['MANAGER','SUPER_ADMIN']],
+  '/payments': ['Payments', ['MANAGER','SUPER_ADMIN']],
+  '/profitability': ['Profitability', ['MANAGER','SUPER_ADMIN']],
+  '/sales-orders': ['Sales Orders', ['MANAGER','SUPER_ADMIN']],
+  '/purchase-orders': ['Purchase Orders', ['MANAGER','ADMIN','SUPER_ADMIN']],
+  '/deliveries': ['Deliveries', ['MANAGER','SUPER_ADMIN']],
+}
+
+function AnalyticalAnswer({ analysis, roles }) {
+  const destination = destinations[analysis.path]
+  const warning = ['LIMITED','UNAVAILABLE','SERVICE_UNAVAILABLE','INFEASIBLE','PARTIAL SCAN'].includes(analysis.status)
+  const status = ({
+    LIMITED: 'Limited forecast confidence', UNAVAILABLE: 'Insufficient forecast data',
+    EVALUATED: 'Evaluated forecast', SERVICE_UNAVAILABLE: 'Forecast service unavailable',
+  })[analysis.status] ?? analysis.status.replaceAll('_',' ').toLowerCase()
+  return <section className="assistant-analysis" aria-label="Analytical details">
+    <p className={warning ? 'assistant-analysis-warning' : 'assistant-analysis-status'}>{status}</p>
+    {!!analysis.notes?.length && <ul>{analysis.notes.map((note, index) => <li key={index} dir="auto">{note}</li>)}</ul>}
+    {!!analysis.rows?.length && <div className="table-scroll" tabIndex={0} role="region" aria-label="Result details">
+      <table className="data-table"><thead><tr><th scope="col">Measure</th><th scope="col">Result</th><th scope="col">Basis</th></tr></thead>
+        <tbody>{analysis.rows.map((row,index) => <tr key={index}><th scope="row">{row.name}</th>
+          <td>{row.value}</td><td>{row.detail}</td></tr>)}</tbody></table>
+    </div>}
+    {!!analysis.series?.length && <div aria-label="Recorded and forecast quantities">
+      <Trend rows={analysis.series} series={[[ 'history', 'Recorded issues' ], [ 'forecast', 'Forecast' ]]} format={qty} />
+    </div>}
+    {destination?.[1].some(role => roles.includes(role)) && <Link to={analysis.path}>Open {destination[0]}</Link>}
+  </section>
+}
 
 function RichText({ text }) {
   const lines = text.split('\n')
@@ -37,11 +77,24 @@ function RichText({ text }) {
 }
 
 export default function AssistantPage() {
+  const {t,locale,number,date,unit}=useI18n('operations')
+  const draft = useLocation().state?.question
   const roles = useOutletContext()?.roles ?? []
   const manager = roles.includes('MANAGER')
-  const allowed = manager || roles.includes('ADMIN')
-  const prompts = manager ? [...suggestions, 'Summarize demand planning.', 'Explain my latest What-If scenario.'] : suggestions
-  const [list,setList]=useState([]), [history,setHistory]=useState(null), [text,setText]=useState('')
+  const allowed = manager || roles.includes('ADMIN') || roles.includes('SUPER_ADMIN')
+  const oversight = manager || roles.includes('SUPER_ADMIN')
+  const groups = [
+    ['Operations', [...suggestions, ...(locale==='ar-EG'?['ايه المنتجات اللي خلصت من المخازن ومحتاج أتصرف فيها؟']:[]), 'Explain the EOQ demo.']],
+    ...(oversight ? [['Sales and finance', [...oversightSuggestions, 'قارنلي أداء المبيعات الشهر ده بالشهر اللي فات.', pvExample]]] : [['Finance calculators', [pvExample]]]),
+    ...(manager ? [['Forecasting and scenarios', ['Forecast Mineral Water in Cairo over the next 30 days.',
+      'Minimize total inventory cost annual:10000 ordering:100 holding:2 price:5 minimum:0 multiple:1',
+      'Which suppliers should we use to meet this month’s requirements product:DM-0008?',
+      'What is the optimal purchase quantity for product:DM-0008 warehouse:CAI ordering:100 holding:2?',
+      'What is the cheapest way to distribute units:500 product:DM-0008 costs:CAI=5,GZA=7?',
+      'متوقع نحتاج كام وحدة من المياه المعدنية في القاهرة خلال الشهر الجاي؟', 'Explain my latest What-If scenario.']]] : []),
+  ]
+  const [list,setList]=useState([]), [history,setHistory]=useState(null), [text,setText]=useState(() =>
+    typeof draft === 'string' ? draft.slice(0,1000) : '')
   const [loading,setLoading]=useState(true), [busy,setBusy]=useState(false), [error,setError]=useState('')
   const [unconfirmed,setUnconfirmed]=useState(null), [editing,setEditing]=useState(''), [copied,setCopied]=useState(null)
   const [sendStage,setSendStage]=useState('')
@@ -130,7 +183,7 @@ export default function AssistantPage() {
   }
   if(!allowed)return <p className="workspace-error" role="alert">Your role does not have access to the assistant.</p>
   return <section className="assistant-page">
-    <header className="workspace-heading"><div><h1>DistribuMIND Ai Assistant</h1><p>Ask about verified invoiced sales, purchasing, inventory, receivables or delivery.</p></div></header>
+    <header className="workspace-heading"><div><h1>DistribuMIND Ai Assistant</h1><p>Ask about authorized ERP data or run an advisory financial calculation in English or Arabic.</p></div></header>
     <div className="assistant-shell panel">
       <aside className="assistant-history" aria-label="Conversations"><button className="primary-button" disabled={busy} onClick={()=>{setHistory(null);setText('');setError('');setUnconfirmed(null);setEditing('')}}><Plus size={17}/> New chat</button>
         <h2>Conversation history</h2>{loading?<p role="status">Loading history…</p>:!list.length&&<p>No conversations yet.</p>}
@@ -142,22 +195,27 @@ export default function AssistantPage() {
         {editing==='rename'&&<form className="assistant-inline" onSubmit={rename}><label>Conversation title <input name="title" maxLength={100} defaultValue={history.conversation.title} required autoFocus/></label><button className="primary-button" disabled={busy}>Save</button><button type="button" className="secondary-button" onClick={()=>setEditing('')}>Cancel</button></form>}
         {editing==='delete'&&<div className="assistant-inline" role="group" aria-label="Confirm deletion"><span>Delete this conversation and its messages?</span><button className="primary-button" onClick={remove} disabled={busy}>Delete conversation</button><button className="secondary-button" onClick={()=>setEditing('')}>Cancel</button></div>}
         <div className="assistant-conversation" role="log" aria-label="Chat messages">
-          {!history?.messages.length&&<div className="assistant-welcome"><div className="assistant-avatar"><Sparkles size={24}/></div><h2>What would you like to understand?</h2><p>Get an explanation of verified ERP metrics.</p><div>{prompts.map(question=><button className="secondary-button" disabled={busy} key={question} onClick={()=>send(question)}>{question}</button>)}</div></div>}
+          {!history?.messages.length&&<div className="assistant-welcome"><div className="assistant-avatar"><Sparkles size={24}/></div><h2>What would you like to understand?</h2>
+            <div className="assistant-prompt-groups">{groups.map(([title,prompts])=><section key={title} aria-label={title}>
+              <h3>{title}</h3>{prompts.map(question=><button className="secondary-button" dir="auto" disabled={busy} key={question} onClick={()=>send(question)}>{question}</button>)}
+            </section>)}</div></div>}
           {history?.messages.map(message=><article className={`chat-message chat-${message.speaker}`} key={message.id}>
             {message.speaker==='assistant'&&<div className="assistant-avatar"><Bot size={18}/></div>}
-            <div className="chat-bubble"><header><strong>{message.speaker==='user'?'You':'Assistant'}</strong><time dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time>{message.speaker==='assistant'&&<ResponseSource source={message.responseSource} simulated={message.simulated}/>}</header>
+            <div className="chat-bubble"><header><strong>{t(message.speaker==='user'?'You':'Assistant')}</strong><time dateTime={message.createdAt}>{date(message.createdAt,{hour:'numeric',minute:'2-digit'})}</time>{message.speaker==='assistant'&&(message.simulated?<span className="chat-mode">Mock AI</span>:<ResponseSource source={message.responseSource}/>)}</header>
               {message.speaker==='user'?<p className="chat-plain" dir="auto">{message.body}</p>:<div dir="auto"><RichText text={message.body}/></div>}
               {message.speaker==='user'&&message.requestState==='FAILED'&&<div className="assistant-retry"><span>Response unavailable</span><button className="secondary-button" disabled={busy} onClick={()=>retryMessage(message.requestId)}><RotateCcw size={15}/> Retry message</button></div>}
               {message.speaker==='user'&&['PROCESSING','RETRYING'].includes(message.requestState)&&<small role="status">{message.requestState==='RETRYING'?'Retrying…':'Processing…'}</small>}
-              {!!message.metrics?.length&&<dl className="chat-metrics" aria-label="Verified ERP data">{message.metrics.map(metric=><div key={metric.name}><dt>{metric.name}</dt><dd>{metric.value==null?'Unavailable':`${number.format(metric.value)}${metric.unit==='percent'?'%':metric.unit==='count'?'':` ${metric.unit}`}`}</dd></div>)}</dl>}
+              {!!message.metrics?.length&&<dl className="chat-metrics" aria-label={t('Verified ERP data')}>{message.metrics.map(metric=><div key={metric.name}><dt><bdi>{translate(locale,'operations',metric.name,{},false)}</bdi></dt><dd>{metric.value==null?t('Unavailable'):`${number(metric.value,{maximumFractionDigits:2})}${metric.unit==='percent'?'%':metric.unit==='count'?'':` ${unit(metric.unit)}`}`}</dd></div>)}</dl>}
+              {message.metrics?.some(metric=>metric.name==='OUT OF STOCK')&&allowed&&<Link className="secondary-button small-button" to="/inventory/stock-health?attentionOnly=true">{t('Open stock health')}</Link>}
+              {message.analysis && <AnalyticalAnswer analysis={message.analysis} roles={roles} />}
               {message.speaker==='assistant'&&<button className="icon-button" aria-label="Copy response" onClick={()=>copy(message)}><Copy size={16}/>{copied===message.id&&<span className="visually-hidden" role="status">Copied</span>}</button>}
             </div></article>)}
           {sendStage&&<p className="assistant-thinking" role="status">{sendStage}…</p>}<div ref={end}/>
         </div>
         {error&&<div className="workspace-error" role="alert">{error}{unconfirmed&&<button className="secondary-button" disabled={busy} onClick={()=>send(unconfirmed.question,unconfirmed.requestId)}><RotateCcw size={15}/> Check or resend message</button>}</div>}
         <form className="assistant-composer" onSubmit={event=>{event.preventDefault();send(text)}}><label className="visually-hidden" htmlFor="assistant-question">Message</label>
-          <textarea id="assistant-question" value={text} onChange={event=>setText(event.target.value)} placeholder="Ask about your workspace…" rows={2} maxLength={1000} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();send(text)}}}/>
-          <button className="primary-button" aria-label="Send message" disabled={busy||!text.trim()}><ArrowUp size={20}/></button><small>Enter to send · Shift + Enter for a new line</small></form>
+          <textarea id="assistant-question" dir="auto" value={text} onChange={event=>setText(event.target.value)} placeholder={t('Ask about your workspace…')} rows={2} maxLength={1000} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();send(text)}}}/>
+          <button className="primary-button" aria-label="Send message" disabled={busy||!text.trim()}><ArrowUp size={20}/></button><small>Ask in English or Arabic. Use product:SKU, warehouse:CODE, or an exact record number to narrow the scope.</small></form>
       </div>
     </div>
   </section>

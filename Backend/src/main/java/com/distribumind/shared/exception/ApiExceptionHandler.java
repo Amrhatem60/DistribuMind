@@ -15,6 +15,11 @@ public class ApiExceptionHandler {
  ResponseEntity<?> quota(org.springframework.web.server.ResponseStatusException e){
      return new ResponseEntity<>(Map.of("message",e.getReason()), e.getHeaders(), e.getStatusCode());
  }
+ @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+ ResponseEntity<?> status(org.springframework.web.server.ResponseStatusException e) {
+     String reason = e.getReason() == null ? HttpStatus.valueOf(e.getStatusCode().value()).getReasonPhrase() : e.getReason();
+     return new ResponseEntity<>(Map.of("message", reason), e.getHeaders(), e.getStatusCode());
+ }
  @ExceptionHandler(org.springframework.dao.DataAccessException.class)
  ResponseEntity<?> database(org.springframework.dao.DataAccessException error) {
      for (Throwable cause = error; cause != null; cause = cause.getCause()) {

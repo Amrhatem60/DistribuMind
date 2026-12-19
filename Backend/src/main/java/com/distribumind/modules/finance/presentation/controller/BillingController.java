@@ -9,6 +9,8 @@ import jakarta.validation.constraints.Min;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -23,16 +25,22 @@ public class BillingController {
     }
 
     @GetMapping("/invoices")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP','SUPER_ADMIN')")
     public List<Invoice> invoices(Authentication auth, @RequestParam(defaultValue = "0") @Min(0) int page,
                                   @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return billing.invoices(scoped(auth), page, size);
     }
 
     @GetMapping("/invoices/{id}")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP','SUPER_ADMIN')")
     public InvoiceDetail invoice(@PathVariable UUID id, Authentication auth) {
         return billing.invoice(id, scoped(auth));
+    }
+
+    @GetMapping("/invoices/{id}/document")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP','SUPER_ADMIN')")
+    public ResponseEntity<InvoiceDocument> invoiceDocument(@PathVariable UUID id, Authentication auth) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(billing.invoiceDocument(id, scoped(auth)));
     }
 
     @GetMapping("/customers/{id}/open-invoices")
@@ -61,14 +69,14 @@ public class BillingController {
     }
 
     @GetMapping("/payments")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SUPER_ADMIN')")
     public List<Payment> payments(@RequestParam(defaultValue = "0") @Min(0) int page,
                                   @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return billing.payments(page, size);
     }
 
     @GetMapping("/payments/{id}")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SUPER_ADMIN')")
     public Payment payment(@PathVariable UUID id) {
         return billing.payment(id);
     }
@@ -121,6 +129,6 @@ public class BillingController {
 
     private boolean scoped(Authentication auth) {
         return auth.getAuthorities().stream().noneMatch(authority ->
-                authority.getAuthority().equals("ROLE_MANAGER") || authority.getAuthority().equals("ROLE_FINANCE"));
+                java.util.Set.of("ROLE_MANAGER", "ROLE_FINANCE", "ROLE_SUPER_ADMIN").contains(authority.getAuthority()));
     }
 }

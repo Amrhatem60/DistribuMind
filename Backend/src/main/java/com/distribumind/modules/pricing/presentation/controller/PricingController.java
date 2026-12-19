@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1")
-@PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SALES_REP','FINANCE')")
+@PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SALES_REP','FINANCE','SUPER_ADMIN')")
 public class PricingController {
     private final PricingService pricing;
 
@@ -66,6 +66,6 @@ public class PricingController {
 
     private boolean scoped(Authentication auth) {
         return auth.getAuthorities().stream().noneMatch(authority ->
-                List.of("ROLE_MANAGER", "ROLE_FINANCE", "ROLE_PURCHASING").contains(authority.getAuthority()));
+                List.of("ROLE_MANAGER", "ROLE_FINANCE", "ROLE_PURCHASING", "ROLE_SUPER_ADMIN").contains(authority.getAuthority()));
     }
 }

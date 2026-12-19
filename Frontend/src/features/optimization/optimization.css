@@ -1,0 +1,95 @@
+.or-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.or-workspace .workspace-heading { padding-bottom: 0; }
+.or-form, .or-formulation, .or-output { min-width: 0; margin: 0; padding: clamp(14px, 2.5vw, 26px); }
+.or-sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.or-panel-heading, .or-editor > header, .or-submit { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.or-panel-heading h2 { margin: 0; font: 800 20px var(--app-font), sans-serif; color: var(--ink); }
+.or-panel-heading p, .or-hint, .or-submit p, .or-import p, .or-result-status { margin: 6px 0; font-size: 13px; color: var(--muted); }
+.or-actions, .or-import-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.or-fields { display: grid; margin: 18px 0; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
+.or-fields label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; min-width: 0; }
+.or-form input:not([type="checkbox"]), .or-form select {
+  min-width: 0; width: 100%; min-height: 38px; border: 1px solid var(--line); border-radius: 6px;
+  padding: 7px 9px; font-size: 13px; color: var(--ink); background: #fbfcff;
+}
+.or-form :focus-visible, .or-output :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.or-toggles { display: flex; gap: 12px 22px; flex-wrap: wrap; padding-bottom: 12px; font-size: 13px; }
+.or-toggles label { display: inline-flex; align-items: center; gap: 6px; }
+.or-toggles input, .or-bars progress { accent-color: var(--blue); }
+.or-editor, .or-result-section, .or-assumptions { min-width: 0; margin-top: 16px; }
+.or-editor > header { margin-bottom: 8px; }
+.or-editor h3, .or-result-section h3, .or-assumptions h3 { margin: 0; font: 800 15px var(--app-font), sans-serif; color: var(--ink); }
+.or-editor .table-scroll, .or-result-section .table-scroll { border: 1px solid var(--line); border-radius: 7px; }
+.or-editor .data-table td { padding: 7px 8px; }
+.or-editor .data-table th { padding: 10px 8px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.or-editor input[type="text"], .or-editor select { min-width: 120px; }
+.or-editor input[type="number"] { min-width: 82px; }
+.or-editor .icon-button { min-width: 34px; min-height: 34px; }
+.or-paired { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.or-paired + .or-hint { margin-top: 14px; }
+.or-submit { justify-content: flex-start; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.or-form button:disabled { cursor: default; opacity: .55; }
+.or-note, .or-warning { padding: 9px 12px; border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.or-note { background: var(--soft); color: var(--ink); }
+.or-warning { background: #fff4e5; color: #7a4e19; }
+.or-import { border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; margin-bottom: 14px; }
+.or-import summary { cursor: pointer; color: var(--blue); font-size: 14px; font-weight: 700; }
+.or-import-controls { margin-top: 10px; }
+.or-import-controls > input, .or-import-controls > select { flex: 1 1 160px; }
+.or-output:focus { outline: 2px solid var(--blue); outline-offset: 2px; }
+.or-output .workspace-empty { min-height: 150px; }
+.or-output .stat-strip { margin-top: 12px; }
+.or-output .metric-comparison { margin-top: 12px; }
+.or-result-section .table-scroll { margin-top: 8px; }
+.or-result-section th[scope="row"] { text-transform: none; letter-spacing: 0; color: var(--ink); }
+.or-assumptions ul { list-style: disc; padding-inline-start: 20px; margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.or-bars { display: grid; gap: 7px; margin-top: 8px; padding: 10px 12px; border-radius: 6px; background: #f8faff; }
+.or-bars p { margin: 0; font-size: 12px; color: var(--muted); }
+.or-bars > div { display: grid; grid-template-columns: minmax(72px, 160px) minmax(40px, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.or-bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.or-bars progress { width: 100%; height: 8px; appearance: none; border: 0; border-radius: 6px; background: #e4ecf8; }
+.or-bars progress::-webkit-progress-bar { background: #e4ecf8; border-radius: 6px; }
+.or-bars progress::-webkit-progress-value { background: var(--blue); border-radius: 6px; }
+.or-bars progress::-moz-progress-bar { background: var(--blue); border-radius: 6px; }
+@media (max-width: 820px) { .or-paired { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+
+.or-formulation { color: #142b49; }
+.or-formulation h3 { margin: 0 0 8px; font: 800 15px var(--app-font), sans-serif; }
+.or-formulation p { margin: 7px 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.or-formulation-warning ul { margin: 6px 0; padding-inline-start: 20px; }
+.or-symbolic { margin-top: 14px; padding: 12px 14px; background: #eef3f8; border-radius: 7px; }
+.or-symbolic .or-equation { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 1.3rem; }
+.or-math-objective { margin: 16px 0; padding: 14px; border: 1px solid var(--line); border-inline-start: 3px solid #315d87; border-radius: 7px; }
+.or-math-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 16px; }
+.or-math-columns section { min-width: 0; }
+.or-math-columns .or-math-objective { margin: 0; }
+.or-equation, .or-math-term, .or-math-list dd { font: 16px/1.65 Cambria, 'Times New Roman', serif; font-variant-numeric: lining-nums tabular-nums; }
+.or-equation { overflow-wrap: anywhere; }
+.or-math-objective > .or-equation, .or-math-solved .or-equation { font-size: clamp(17px, 2vw, 22px); }
+.or-math-term { display: inline-block; white-space: pre; font-size: inherit; }
+.or-equation sub, .or-math-term sub { vertical-align: sub; font-size: .74em; }
+.or-equation sup { vertical-align: super; font-size: .74em; }
+.or-math-list { margin: 0; padding: 0; }
+.or-math-list > div { padding: 7px 0; border-bottom: 1px solid var(--line); }
+.or-math-list dt { font-size: 12px; font-weight: 750; overflow-wrap: anywhere; }
+.or-math-list dd { margin: 1px 0 0; overflow-wrap: anywhere; }
+.or-math-unit { margin-inline-start: 10px; font: 700 12px var(--app-font), sans-serif; color: #315d87; }
+.or-math-missing { color: #7a4e19; font-size: .86em; }
+.or-math-solved { padding: 8px 12px; margin-top: 12px; background: #eef6f3; border-radius: 5px; }
+.or-math-solved > span { font-size: 12px; color: #254f42; font-weight: 750; }
+.or-math-solved strong { display: inline-block; }
+.or-math-solved:focus { outline: 2px solid #315d87; outline-offset: 3px; }
+.or-evaluation-link { display: inline-flex; margin-top: 10px; }
+.or-fraction { display: inline-grid; vertical-align: middle; text-align: center; line-height: 1.26; margin: 0 .17em; }
+.or-fraction > span { padding: 0 .17em; }
+.or-fraction > span:first-child { border-bottom: 1px solid currentColor; }
+.or-root { display: inline-flex; vertical-align: middle; align-items: stretch; padding: .14em 0; }
+.or-root > span:first-child { line-height: 1.05; font-size: 2.15em; }
+.or-root > span:last-child { border-top: 1px solid currentColor; padding: .12em .07em; }
+.or-math-columns [data-formula='eoq-root'] { margin-top: 10px; }
+@media (max-width: 760px) {
+  .or-math-columns { grid-template-columns: minmax(0, 1fr); }
+}
+.decision-objectives { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.6rem;margin-bottom:1rem; }
+.decision-objectives button { background:#fff;color:#142b49;padding:.8rem;text-align:start;border:1px solid #cbd9e5;border-radius:.4rem;font-weight:650; }
+.decision-objectives button[aria-pressed=true] { background:#142b49;color:white;border-color:#142b49; }

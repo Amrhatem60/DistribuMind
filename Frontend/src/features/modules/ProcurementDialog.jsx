@@ -1,6 +1,9 @@
+import { useI18n } from '../../i18n/LocaleProvider'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { apiRequest, listAllPages } from '../../services/api'
+import { ReplenishmentPanel } from '../optimization/ReplenishmentPanel'
+import { SearchableSelect } from '../../components/SearchableSelect'
 
 const nextLine = () => ({ key: crypto.randomUUID() })
 const receivable = order => ['APPROVED', 'PARTIALLY_RECEIVED'].includes(order.status)
@@ -37,6 +40,7 @@ export function procurementActions(moduleKey, row, roles) {
 }
 
 export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved }) {
+  const {t:tr,error:localError,money,date,number:displayNumber,status:localStatus}=useI18n('operations')
   const dialog = useRef(null)
   const isReceipt = moduleKey === 'goods-receipts'
   const path = `/${moduleKey}`
@@ -75,14 +79,15 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
     let active = true
     const requests = isReceipt
       ? [listAllPages('/purchase-orders'), apiRequest('/warehouses')]
-      : [listAllPages('/suppliers'), listAllPages('/products')]
-    Promise.all(requests).then(([first, second]) => {
+      : [listAllPages('/suppliers'), listAllPages('/products'),apiRequest('/units')]
+    Promise.all(requests).then(([first, second, units]) => {
       if (active) setChoices(isReceipt
         ? { orders: first.filter(receivable), warehouses: second.filter(warehouse => warehouse.active) }
         : {
           suppliers: first.filter(supplier => supplier.active || supplier.id === record?.supplierId),
           products: second.filter(product => product.status === 'ACTIVE'
             || record?.items.some(item => item.productId === product.id)),
+          units,
         })
     }).catch(cause => { if (active) setError(cause.message) })
     return () => { active = false }
@@ -91,6 +96,7 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
   const order = choices?.orders?.find(candidate => candidate.id === orderId)
   const ready = isReceipt ? choices?.orders.length && choices.warehouses.length
     : choices?.suppliers.length && choices.products.length
+  const editLine=(key,patch)=>setLines(current=>current.map(line=>line.key===key?{...line,...patch}:line))
 
   async function submit(event) {
     event.preventDefault()
@@ -159,84 +165,107 @@ export function ProcurementDialog({ moduleKey, action, record, onClose, onSaved 
   >
     <form onSubmit={submit}>
       <div className="modal-head">
-        <h2 id="procurement-dialog-title">{title}</h2>
-        <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose} disabled={saving}><X /></button>
+        <h2 id="procurement-dialog-title">{isDetails?<bdi>{title}</bdi>:tr(title)}</h2>
+        <button type="button" className="icon-button" aria-label={tr("Close dialog")} onClick={onClose} disabled={saving}><X /></button>
       </div>
       {isDetails && <>
-        <p className="procurement-note">{record.status.replaceAll('_', ' ')} · {record.receivedDate || record.orderDate}</p>
+        <dl className="phase-e-po-summary">
+          <div><dt>{tr("Status")}</dt><dd>{localStatus(record.status)}</dd></div>
+          <div><dt>{isReceipt ? tr("Received on") : tr("Ordered on")}</dt><dd>{date(record.receivedDate || record.orderDate)}</dd></div>
+          {!isReceipt && <>
+            <div><dt>{tr("Supplier")}</dt><dd>{record.supplierName || '—'}</dd></div>
+            <div><dt>{tr("Expected delivery")}</dt><dd>{record.expectedDeliveryDate ? date(record.expectedDeliveryDate) : tr("Not recorded")}</dd></div>
+            <div><dt>{tr("Subtotal")}</dt><dd>{money(record.subtotal)}</dd></div>
+          </>}
+        </dl>
+        <p className="procurement-note">{tr(isReceipt?(record.status==='DRAFT'?'Draft receipt: verify received and accepted quantities before posting.':'Posted receipt: review recorded quantities and use the authorized correction workflow if needed.'):(record.status==='DRAFT'?'Draft order: review quantities and supplier details before submission.':record.status==='SUBMITTED'?'Submitted order: independent approval is required before receiving.':['APPROVED','PARTIALLY_RECEIVED'].includes(record.status)?'Approved purchase: receive quantities within the authorized warehouse allocation.':'Review recorded receipt progress and remaining commitments.'))}</p>
         {record.notes && <p className="procurement-note">{record.notes}</p>}
         <ul className="procurement-items">
           {record.items.map(item => <li key={item.id}>
             <strong>{item.productName} ({item.sku})</strong>
-            <span>{isReceipt ? `${item.receivedQuantity} received · ${item.acceptedQuantity} accepted`
-              : `${item.quantity} ordered · ${item.unitCost} unit cost`}</span>
-            {isReceipt && <small>Receipt line <code>{item.id}</code></small>}
-            {item.receiptTotals && <span>
-              Gross {item.receiptTotals.grossPhysical} physical, {item.receiptTotals.grossAccepted} accepted, {item.receiptTotals.grossRejected} rejected ?
-              Corrected {item.receiptTotals.compensatedAccepted} accepted, {item.receiptTotals.compensatedRejected} rejected ?
-              Net {item.receiptTotals.netPhysical} physical, {item.receiptTotals.netAccepted} accepted ?
-              Receiving authority {item.receiptTotals.receivingAuthority}
-              {item.receiptTotals.commercialOutstanding != null && <> ? Commercial outstanding {item.receiptTotals.commercialOutstanding} ? Free replacement coverage {item.receiptTotals.freeReplacementCoverage} ? Paid replacement {item.receiptTotals.paidReplacementQuantity}</>}
-            </span>}
+            {isReceipt ? <>
+              <span>{displayNumber(item.receivedQuantity)}{" "+tr("received ·")+" "}{displayNumber(item.acceptedQuantity)}{" "+tr("accepted")}</span>
+              <small>{tr("Receipt line")+" "}<code>{item.id}</code></small>
+            </> : <dl className="phase-e-po-summary">
+              <div><dt>{tr("Ordered")}</dt><dd>{item.quantity}</dd></div>
+              <div><dt>{tr("Outstanding")}</dt><dd>{item.outstandingQuantity ?? tr("Unavailable")}</dd></div>
+              <div><dt>{tr("Unit cost")}</dt><dd>{money(item.unitCost)}</dd></div>
+              <div><dt>{tr("Line subtotal")}</dt><dd>{money(item.lineTotal)}</dd></div>
+            </dl>}
+            {item.receiptTotals && <>
+              <span>{tr("Net accepted")+" "}{item.receiptTotals.netAccepted}{" "+tr("· Receiving authority")+" "}{item.receiptTotals.receivingAuthority}</span>
+              <details>
+                <summary>{tr("Receipt corrections and replacement coverage")}</summary>
+                <dl className="phase-e-po-summary">
+                  {[
+                    ['Gross physical', item.receiptTotals.grossPhysical],
+                    ['Gross accepted', item.receiptTotals.grossAccepted],
+                    ['Gross rejected', item.receiptTotals.grossRejected],
+                    ['Corrected accepted', item.receiptTotals.compensatedAccepted],
+                    ['Corrected rejected', item.receiptTotals.compensatedRejected],
+                    ['Net physical', item.receiptTotals.netPhysical],
+                    ['Commercial outstanding', item.receiptTotals.commercialOutstanding],
+                    ['Free replacement coverage', item.receiptTotals.freeReplacementCoverage],
+                    ['Paid replacement', item.receiptTotals.paidReplacementQuantity],
+                  ].filter(([,value])=>value!=null).map(([label,value])=><div key={label}><dt>{tr(label)}</dt><dd>{value}</dd></div>)}
+                </dl>
+              </details>
+            </>}
           </li>)}
         </ul>
       </>}
       {!isForm && !isDetails && <p className="procurement-note">
-        {action.key === 'post' ? `Post ${number} and add the accepted quantities to inventory?`
-          : `${action.label} for ${number}?`}
+        {action.key === 'post' ? tr('Post {number} and add the accepted quantities to inventory?',{number})
+          : tr('{action} for {number}?',{action:tr(action.label),number})}
       </p>}
-      {isForm && !choices && !error && <p className="procurement-note" role="status">Loading form options…</p>}
+      {isForm && !choices && !error && <p className="procurement-note" role="status">{tr("Loading form options…")}</p>}
       {isForm && choices && !ready && <p className="procurement-note">
-        {isReceipt ? 'A receivable purchase order and an active warehouse are required.'
-          : 'An active supplier and an active product are required.'}
+        {isReceipt ? tr("A receivable purchase order and an active warehouse are required.")
+          : tr("An active supplier and an active product are required.")}
       </p>}
       {isForm && Boolean(ready) && <>
         <div className="modal-fields">
           {isReceipt ? <>
-            <label>Purchase order<select value={orderId} onChange={event => { setOrderId(event.target.value); setSiteId('') }} required>
-              <option value="">Select…</option>
-              {choices.orders.map(item => <option key={item.id} value={item.id}>{item.poNumber} · {item.supplierName}</option>)}
-            </select></label>
-            <label>Warehouse<select name="warehouseId" value={siteId} onChange={event => setSiteId(event.target.value)} required>
-              <option value="">Select…</option>
+            <SearchableSelect label={tr('Purchase order')} options={choices.orders.map(item=>({value:item.id,label:`${item.poNumber} · ${item.supplierName}`}))} value={orderId} onChange={event=>{setOrderId(event.target.value);setSiteId('')}} required/>
+            <label>{tr("Warehouse")}<select name="warehouseId" value={siteId} onChange={event => setSiteId(event.target.value)} required>
+              <option value="">{tr("Select…")}</option>
               {choices.warehouses.filter(w => balances.some(b => b.warehouseId === w.id)).map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</option>)}
             </select></label>
-            <label>Received date<input type="date" name="receivedDate" defaultValue={localDate()} min={order?.orderDate} required /></label>
+            <label>{tr("Received date")}<input type="date" name="receivedDate" defaultValue={localDate()} min={order?.orderDate} required /></label>
           </> : <>
-            <label>Supplier<select name="supplierId" defaultValue={record?.supplierId || ''} required>
-              <option value="">Select…</option>
-              {choices.suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
-            </select></label>
-            <label>Order date<input type="date" name="orderDate" defaultValue={record?.orderDate || localDate()} required /></label>
-            <label>Expected delivery<input type="date" name="expectedDeliveryDate" defaultValue={record?.expectedDeliveryDate || ''} /></label>
+            <SearchableSelect label={tr('Supplier')} name="supplierId" options={choices.suppliers.map(supplier=>({value:supplier.id,label:supplier.name}))} defaultValue={record?.supplierId||''} required/>
+            <label>{tr("Order date")}<input type="date" name="orderDate" defaultValue={record?.orderDate || localDate()} required /></label>
+            <label>{tr("Expected delivery")}<input type="date" name="expectedDeliveryDate" defaultValue={record?.expectedDeliveryDate || ''} /></label>
           </>}
-          <label>Notes<input name="notes" maxLength={1000} defaultValue={record?.notes || ''} /></label>
+          <label>{tr("Notes")}<input name="notes" maxLength={1000} defaultValue={record?.notes || ''} /></label>
         </div>
         {isReceipt ? order?.items.filter(receiptLines).map(item => <fieldset className="procurement-line modal-fields" key={item.id}>
-          <legend>{item.productName} ({item.sku}) · {receiptLines(item).remaining} available to receive</legend>
-          <label>Received quantity<input name={`received-${item.id}`} type="number" min="0.001" max={receiptLines(item).remaining} step="0.001" /></label>
-          <label>Accepted quantity<input name={`accepted-${item.id}`} type="number" min="0" max={receiptLines(item).remaining} step="0.001" placeholder="All received" /></label>
-          <label>Rejected goods location<input name={`location-${item.id}`} maxLength={240} /></label>
-          <label>Inspection or rejection evidence<input name={`evidence-${item.id}`} maxLength={500} /></label>
+          <legend>{item.productName} ({item.sku}) · {receiptLines(item).remaining}{" "+tr("available to receive")}</legend>
+          <label>{tr("Received quantity")}<input name={`received-${item.id}`} type="number" min="0.001" max={receiptLines(item).remaining} step="0.001" /></label>
+          <label>{tr("Accepted quantity")}<input name={`accepted-${item.id}`} type="number" min="0" max={receiptLines(item).remaining} step="0.001" placeholder={tr("All received")} /></label>
+          <label>{tr("Rejected goods location")}<input name={`location-${item.id}`} maxLength={240} /></label>
+          <label>{tr("Inspection or rejection evidence")}<input name={`evidence-${item.id}`} maxLength={500} /></label>
         </fieldset>) : <>
           {lines.map((line, index) => <fieldset className="procurement-line modal-fields" key={line.key}>
-            <legend>Item {index + 1}</legend>
-            <label>Product<select name={`product-${line.key}`} defaultValue={line.productId || ''} required>
-              <option value="">Select…</option>
-              {choices.products.map(product => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}
-            </select></label>
-            <label>Quantity<input name={`quantity-${line.key}`} type="number" min="0.001" step="0.001" defaultValue={line.quantity} required /></label>
-            <label>Unit cost<input name={`cost-${line.key}`} type="number" min="0" step="0.0001" defaultValue={line.unitCost} required /></label>
-            {lines.length > 1 && <button type="button" className="secondary-button" onClick={() => setLines(current => current.filter(item => item.key !== line.key))}>Remove item {index + 1}</button>}
+            <legend>{tr("Item")+" "}{index + 1}</legend>
+            <SearchableSelect label={tr('Product')} name={`product-${line.key}`} value={line.productId||''} required options={choices.products.map(product=>({value:product.id,label:`${product.sku} · ${product.name}`}))}
+              onChange={event=>editLine(line.key,{productId:event.target.value,adviceProduct:null,...(line.adviceProduct?{quantity:''}:{})})}/>
+            <label>{tr("Quantity")}<input name={`quantity-${line.key}`} type="number" min="0.001" step="0.001" value={line.quantity??''}
+              onChange={event=>editLine(line.key,{quantity:event.target.value,adviceProduct:null})} required /></label>
+            <label>{tr("Unit cost")}<input name={`cost-${line.key}`} type="number" min="0" step="0.0001" defaultValue={line.unitCost} required /></label>
+            {line.productId&&<ReplenishmentPanel key={line.productId} productId={line.productId}
+              allowsDecimal={choices.units?.find(unit=>unit.id===choices.products.find(p=>p.id===line.productId)?.unitId)?.allowsDecimal===true}
+              onApply={quantity=>editLine(line.key,{quantity,adviceProduct:line.productId})}/>}
+            {lines.length > 1 && <button type="button" className="secondary-button" onClick={() => setLines(current => current.filter(item => item.key !== line.key))}>{tr("Remove item")+" "}{index + 1}</button>}
           </fieldset>)}
-          <button type="button" className="secondary-button" onClick={() => setLines(current => [...current, nextLine()])}>Add item</button>
+          <button type="button" className="secondary-button" onClick={() => setLines(current => [...current, nextLine()])}>{tr("Add item")}</button>
         </>}
       </>}
-      {error && <p className="error-text" role="alert">{error}</p>}
+      {error && <p className="error-text" role="alert">{localError(error)}</p>}
       <div className="modal-actions">
-        <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>{isDetails ? 'Close' : 'Back'}</button>
+        <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>{isDetails ? tr("Close") : tr("Back")}</button>
         {!isDetails && <button className="primary-button" disabled={saving || (isForm && (!ready || (isReceipt && (!order || !siteId))))}>
-          {saving ? 'Saving…' : isForm ? 'Save draft' : action.label}
+          {saving ? tr("Saving…") : isForm ? tr("Save draft") : tr(action.label)}
         </button>}
       </div>
     </form>

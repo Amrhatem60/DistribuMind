@@ -27,16 +27,19 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID> {
     @Query("""
             select customer
             from Customer customer
-            where customer.salesRepId = :salesRepId
+            where (:scoped = false or customer.salesRepId = :salesRepId)
+              and (:activeOnly = false or customer.active = true)
               and (
                   coalesce(:query, '') = ''
                   or lower(customer.name) like lower(concat('%', :query, '%'))
                   or lower(customer.code) like lower(concat('%', :query, '%'))
               )
             """)
-    Page<Customer> findAssignedToSalesRep(
+    Page<Customer> findVisible(
             @Param("salesRepId") UUID salesRepId,
             @Param("query") String query,
+            @Param("scoped") boolean scoped,
+            @Param("activeOnly") boolean activeOnly,
             Pageable pageable
     );
 

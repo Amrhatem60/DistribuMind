@@ -1,11 +1,6 @@
 package com.distribumind.modules.assistant;
 
-import com.distribumind.modules.analytics.application.service.DashboardService;
-import com.distribumind.modules.analytics.application.service.WorkspaceAnalytics;
 import com.distribumind.modules.auth.api.CurrentUserFacade;
-import com.distribumind.modules.planning.application.service.PlanningService;
-import com.distribumind.modules.planning.application.service.ScenarioCalculator;
-import com.distribumind.modules.planning.application.service.ScenarioService;
 import com.distribumind.shared.exception.NotFoundException;
 import com.distribumind.shared.integration.AiServiceClient;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -14,9 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -36,31 +29,33 @@ import org.springframework.web.server.ResponseStatusException;
 public class AssistantService {
     private static final Logger log = LoggerFactory.getLogger(AssistantService.class);
     private static final String DEFAULT_TITLE = "New conversation";
+    private static final java.util.Set<String> PUBLIC_MEASURE_NAMES = java.util.Set.of(
+            "Net invoiced sales", "Posted credit notes", "Recorded COGS", "Gross contribution",
+            "Gross contribution margin", "Entries missing cost evidence", "Outstanding receivables",
+            "Overdue receivables", "Recorded receipts", "Currently allocated", "Currently unapplied",
+            "Recorded carrying value", "Low-stock positions", "Open purchase orders", "Net accepted receipt value",
+            "Delivered stops in completed plans", "On-time delivery rate", "Outstanding stops by planned date",
+            "Collection present value", "Annual effective rate", "Collection horizon", "Future collection",
+            "Discounted economic contribution", "Nominal contribution", "Early collection PV",
+            "Normal collection PV", "Break-even discount", "Optimal transportation cost", "Feasible baseline cost", "Verified savings");
     private static final RowMapper<Conversation> CONVERSATION = (rs, row) -> new Conversation(
             rs.getObject("id", UUID.class), rs.getString("title"), rs.getTimestamp("updated_at").toInstant());
     private final JdbcTemplate jdbc;
     private final CurrentUserFacade user;
-    private final DashboardService dashboard;
-    private final WorkspaceAnalytics analytics;
-    private final PlanningService planning;
-    private final ScenarioService scenarios;
+    private final AssistantQueries queries;
     private final AiServiceClient ai;
     private final ObjectMapper json;
     private final AssistantQuota quota;
     private final TransactionTemplate transactions;
     private final long leaseSeconds;
 
-    public AssistantService(JdbcTemplate jdbc, CurrentUserFacade user, DashboardService dashboard,
-                            WorkspaceAnalytics analytics, PlanningService planning, ScenarioService scenarios,
+    public AssistantService(JdbcTemplate jdbc, CurrentUserFacade user, AssistantQueries queries,
                             AiServiceClient ai, ObjectMapper json, AssistantQuota quota,
                             PlatformTransactionManager transactionManager,
                             @Value("${ai.service.timeout-seconds:30}") int providerTimeoutSeconds) {
         this.jdbc = jdbc;
         this.user = user;
-        this.dashboard = dashboard;
-        this.analytics = analytics;
-        this.planning = planning;
-        this.scenarios = scenarios;
+        this.queries = queries;
         this.ai = ai;
         this.json = json;
         this.quota = quota;
@@ -102,7 +97,8 @@ public class AssistantService {
                 WHERE m.conversation_id=? ORDER BY coalesce(r.user_message_id,m.id),m.id
                 """, (rs, row) -> new Message(rs.getLong("id"), rs.getString("speaker"), rs.getString("body"),
                 rs.getBoolean("simulated"), readMetrics(rs.getString("metrics")), rs.getTimestamp("created_at").toInstant(),
-                rs.getObject("request_id", UUID.class), rs.getString("request_state"), rs.getString("response_source")), conversation.id());
+                rs.getObject("request_id", UUID.class), rs.getString("request_state"), rs.getString("response_source"),
+                readAnalysis(rs.getString("metrics"))), conversation.id());
         return new History(conversation, messages);
     }
 
@@ -139,26 +135,13 @@ public class AssistantService {
         Claim claim = transactions.execute(status -> claim(conversationId, owner, requestId, question, retry));
         if (claim != null) {
             try {
-                LocalDate to = LocalDate.now(ZoneId.of("Africa/Cairo"));
-                boolean privileged = claim.question().toLowerCase(Locale.ROOT).matches("(?s).*(scenario|what[ -]if|demand).*")
-                        && currentManager(owner);
-                if (privileged) transactions.executeWithoutResult(status -> {
-                    lockOwner(owner);
-                    owned(conversationId,owner);
-                    jdbc.update("UPDATE assistant_conversations SET manager_required=true WHERE id=?",conversationId);
-                });
-                owned(conversationId,owner);
-                var context = context(claim.question(), to.withDayOfMonth(1), to, privileged);
-                owned(conversationId,owner);
-                var reply = ai.assistant(Map.of("question", claim.question(), "metrics", context.metrics(),
-                        "period", Map.of("from", context.from().toString(), "to", context.to().toString()),
-                        "limitations", context.limitations()));
+                var answer = prepare(conversationId, owner, requestId, claim.question());
                 transactions.executeWithoutResult(status ->
-                        finish(conversationId, owner, requestId, claim.attempt(), reply.orElse(null), context.metrics()));
+                        finish(conversationId, owner, requestId, claim.attempt(), answer));
             } catch (RuntimeException failure) {
                 log.warn("Assistant request could not finish: {}", failure.getClass().getSimpleName());
                 transactions.executeWithoutResult(status ->
-                        finish(conversationId, owner, requestId, claim.attempt(), null, List.of()));
+                        finish(conversationId, owner, requestId, claim.attempt(), null));
             }
         }
         History history = transactions.execute(status -> readHistory(owned(conversationId, owner)));
@@ -213,8 +196,8 @@ public class AssistantService {
         return new Claim(question, 1);
     }
 
-    private void finish(UUID id, UUID owner, UUID requestId, int attempt,
-                        AiServiceClient.AiExplanationResponse reply, List<Metric> metrics) {
+    private void finish(UUID id, UUID owner, UUID requestId, int attempt, Answer answer) {
+        var reply = answer == null ? null : answer.reply();
         lockOwner(owner);
         if (reply != null) owned(id,owner);
         int current = jdbc.queryForObject("""
@@ -222,7 +205,9 @@ public class AssistantService {
                 WHERE c.id=? AND c.owner_id=? AND r.request_id=? AND r.state='PROCESSING' AND r.attempt=?
                 """, Integer.class, id, owner, requestId, attempt);
         if (current == 0) return;
-        Long replyId = reply == null ? null : insert(id, "assistant", reply.explanation(), reply.simulated(), reply.source(), metrics);
+        Long replyId = reply == null ? null : insert(id, "assistant", reply.explanation(), reply.simulated(), reply.source(),
+                answer.analysis() == null ? answer.metrics()
+                        : new StoredFacts(answer.metrics(), answer.analysis(), answer.followUp()));
         jdbc.update("UPDATE assistant_requests SET state=?,reply_message_id=? WHERE conversation_id=? AND request_id=?",
                 replyId == null ? "FAILED" : "COMPLETED", replyId, id, requestId);
         jdbc.update("UPDATE assistant_conversations SET updated_at=now() WHERE id=?", id);
@@ -231,66 +216,153 @@ public class AssistantService {
     private record Claim(String question, int attempt) {}
     private record PreviousRequest(String state, int attempt, String question, boolean expired) {}
 
-    private QuestionContext context(String question, LocalDate from, LocalDate to, boolean manager) {
-        String normalized = question.toLowerCase(Locale.ROOT);
-        if (normalized.matches("(?s).*(scenario|what[ -]if).*")) {
-            if (manager) {
-                var latest = scenarios.latestCalculatedForCurrentUser();
-                if (latest.isPresent()) {
-                    var scenario = latest.get();
-                    var period = ScenarioCalculator.period(scenario.baselinePeriod());
-                    var metrics = new ArrayList<Metric>();
-                    scenario.metrics().stream().limit(6).forEach(metric -> {
-                        metrics.add(new Metric("Baseline — " + metric.name(), metric.baselineValue(), metric.unit()));
-                        metrics.add(new Metric("Assumption-based result — " + metric.name(), metric.proposedValue(), metric.unit()));
-                    });
-                    return new QuestionContext(period.from(), period.to(), metrics,
-                            List.of("Saved results from the most recent calculated scenario owned by the user.",
-                                    "Proposed results depend on user assumptions. Null values indicate unavailable estimates."));
-                }
-            }
-            return new QuestionContext(from, to, List.of(), List.of("No authorized calculated scenario was available."));
+    private Answer prepare(UUID conversation, UUID owner, UUID requestId, String rawQuestion) {
+        var today = LocalDate.now(ZoneId.of("Africa/Cairo"));
+        AssistantQuestion question;
+        try {
+            question = AssistantQuestion.parse(rawQuestion, today);
+        } catch (IllegalArgumentException | java.time.DateTimeException invalid) {
+            return local("Enter a valid filter, date range, or calculation input.");
         }
-
-        var result = new ArrayList<Metric>();
-        if (normalized.contains("demand")) {
-            if (manager) {
-                var rows = planning.demandPlan(from, to, 30, null);
-                result.add(new Metric("Product–warehouse pairs with recorded issues",
-                        rows.stream().filter(row -> row.totalDemand().signum() > 0).count(), "count"));
-                result.add(new Metric("Product–warehouse pairs with invoiced units",
-                        rows.stream().filter(row -> row.actualInvoicedUnits().signum() > 0).count(), "count"));
-            }
-            return new QuestionContext(from, to, result,
-                    List.of("Issue-out movements are a demand proxy. Invoiced products are measured independently."));
+        var roles = liveRoles(owner);
+        boolean manager = roles.contains("MANAGER");
+        boolean enterprise = manager || roles.contains("SUPER_ADMIN");
+        boolean credit = question.intent() == AssistantQuestion.Intent.CUSTOMER_CREDITS;
+        if (AssistantQueries.financial(question) && !enterprise || AssistantQueries.managerOnly(question) && !manager) {
+            return local(question.language().equals("ar") ? "دورك الحالي لا يسمح بعرض هذه البيانات."
+                    : "Your assigned role does not grant access to this business data.");
         }
-
-        var d = dashboard.summarize(from,to,null);
-        if (normalized.matches("(?s).*(receiv|outstanding|collect|payment|debt).*")) {
-            var report = analytics.report(from,to);
-            result.add(new Metric("Current issued receivables", new java.math.BigDecimal(report.current().get("receivables").toString()), "EGP"));
-        } else if (normalized.matches("(?s).*(customer|client).*") && !normalized.matches("(?s).*(sales|invoice).*")) {
-            result.add(new Metric("Active customers", d.activeCustomers(), "count"));
-        } else if (normalized.matches("(?s).*(stock|inventor|reorder|warehouse).*")) {
-            result.add(new Metric("Current product–warehouse pairs at or below reorder level", d.lowStockItems(), "count"));
-            result.add(new Metric("Active warehouses", d.activeWarehouses(), "count"));
-        } else if (normalized.matches("(?s).*(deliver|vehicle|stop).*")) {
-            result.add(new Metric("Delivered stops from completed plans", d.deliveredStopsInPeriod(), "count"));
-            result.add(new Metric("On-time delivery rate", d.onTimeDeliveryPercent(), "percent"));
-        } else if (normalized.matches("(?s).*(purchas|supplier|receipt).*")) {
-            result.add(new Metric("Active suppliers", d.activeSuppliers(), "count"));
-            result.add(new Metric("Current open purchase orders", d.openPurchaseOrders(), "count"));
-            result.add(new Metric("Goods receipt records in period", d.goodsReceiptsInPeriod(), "count"));
-        } else if (normalized.matches("(?s).*(sale|revenue|invoic|dashboard|operation|overview|kpi).*")) {
-            result.add(new Metric("Invoiced sales before return credits", d.invoicedSales(), "EGP"));
-            result.add(new Metric("Issued invoices", d.issuedInvoicesInPeriod(), "count"));
+        if (credit && !roles.contains("FINANCE")) {
+            return local("Customer credit-note balances require the Finance role in addition to Assistant access.");
         }
-        return new QuestionContext(from, to, result,
-                List.of("Period metrics use the current month in Egypt. Some measures show the current balance.",
-                        "Individual records and forecasts are outside the supplied ERP context."));
+        if (question.intent() == AssistantQuestion.Intent.FORECAST_FOLLOWUP ||
+                question.intent() == AssistantQuestion.Intent.OPTIMIZATION_FOLLOWUP) {
+            boolean forecast = question.intent()==AssistantQuestion.Intent.FORECAST_FOLLOWUP;
+            var previous = forecastFollowUp(conversation, requestId);
+            if (previous == null) return local(forecast ? question.language().equals("ar")
+                    ? "حدد المنتج والمخزن ومدة التوقع أولاً." : "Ask for a product forecast first, or include the product and horizon."
+                    : question.language().equals("ar") ? "نفذ سيناريو تحسين مدعوم أولاً في هذه المحادثة."
+                    : "Run a supported optimization scenario in this conversation first.");
+            var prior = AssistantQuestion.parse(previous, today);
+            if (forecast && prior.intent()!=AssistantQuestion.Intent.FORECAST) return local("Ask for a product forecast first.");
+            if (!forecast && !java.util.Set.of(AssistantQuestion.Intent.OPTIMIZATION,AssistantQuestion.Intent.TRANSPORT,
+                    AssistantQuestion.Intent.EMBEDDED_OPTIMIZATION,AssistantQuestion.Intent.PROCUREMENT_OPTIMIZATION).contains(prior.intent())) return local("Run a supported optimization scenario first.");
+            question = new AssistantQuestion(prior.intent(), question.language(), prior.from(), prior.to(), prior.filters(), prior.text());
+        }
+        boolean protectedFacts = enterprise && AssistantQueries.protectedFacts(question);
+        markAccess(conversation, owner, requestId, protectedFacts, manager && AssistantQueries.managerOnly(question), credit);
+        AssistantQueries.Context context;
+        try {
+            owned(conversation, owner);
+            context = queries.query(question, enterprise, manager);
+        } catch (IllegalArgumentException invalid) {
+            return local(invalid.getMessage());
+        } catch (NotFoundException | org.springframework.security.access.AccessDeniedException invalid) {
+            return local(question.language().equals("ar") ? "السجل أو النطاق غير متاح." : "Record or scope unavailable.");
+        } catch (com.distribumind.shared.exception.ConflictException invalid) {
+            return local(invalid.getMessage());
+        }
+        if (context.metrics().isEmpty() && context.analysis() == null) {
+            return local(question.language().equals("ar")
+                    ? "لا تتوفر بيانات معتمدة للإجابة عن هذا السؤال. راجع الفلاتر أو اختر موضوعًا مدعومًا.\n\n" + context.limitation()
+                    : context.limitation());
+        }
+        owned(conversation, owner);
+        if (question.intent() == AssistantQuestion.Intent.STOCK_ALERTS && enterprise) {
+            String language = question.language();
+            String response = language.equals("ar")
+                    ? "هذه حالة المخزون الحالية ضمن النطاق المصرح به. الأرقام الأولى هي أعداد أرصدة المنتجات بالمخازن، وتليها أمثلة على الكميات المتاحة للأصناف التي تحتاج مراجعة. افتح حالة المخزون لمراجعة القائمة الكاملة، وتحقق من الكمية المتاحة قبل طلب شراء أو تحويل. أي توصية تحتاج مراجعة بشرية."
+                    : "Current authorized stock health is shown below. The first measures count product–warehouse balances, followed by up to five alert positions and their available quantities. Open Stock health for the complete list and review availability before requesting purchasing or redistribution. Decisions require human review.";
+            return new Answer(new AiServiceClient.AiExplanationResponse(response + "\n\n" + provenance(context, language), false, "local"), context.metrics(), context.analysis(), context.followUp());
+        }
+        // Send a canonical intent and anonymous numerical facts. Identifiers, labels and the raw question stay in Java.
+        var facts = new java.util.ArrayList<Metric>();
+        for (var metric : context.metrics().stream().filter(value -> value.value() != null || context.analysis() == null).limit(12).toList()) {
+            String name = PUBLIC_MEASURE_NAMES.contains(metric.name()) ? metric.name() : "Authorized measure " + (facts.size() + 1);
+            facts.add(new Metric(name, metric.value(), safeUnit(metric.unit())));
+        }
+        var payload = Map.of("question", question.intent().name(), "response_language", question.language(), "grounded", true,
+                "metrics", facts, "period", Map.of("from", context.from().toString(), "to", context.to().toString()),
+                "limitations", List.of("Exact figures and reporting definitions are rendered locally."));
+        String language = question.language();
+        var reply = facts.isEmpty() ? java.util.Optional.<AiServiceClient.AiExplanationResponse>empty() : ai.assistant(payload);
+        boolean legacyAdminStock = !enterprise && context.analysis() == null &&
+                (question.intent() == AssistantQuestion.Intent.INVENTORY || question.intent() == AssistantQuestion.Intent.STOCK_ALERTS);
+        if (reply.isEmpty() && legacyAdminStock) return new Answer(null,List.of(),null,null);
+        var safe = reply.filter(AssistantService::safeExplanation)
+                .orElseGet(() -> new AiServiceClient.AiExplanationResponse(language.equals("ar")
+                        ? "هذه النتائج المحسوبة من البيانات المعتمدة. راجع النطاق والقيود قبل اتخاذ القرار."
+                        : "These results come from the authorized records and calculations. Review the scope and limitations before acting.", false, "local"));
+        if (context.analysis() != null && "SERVICE_UNAVAILABLE".equals(context.analysis().status())) {
+            safe = new AiServiceClient.AiExplanationResponse(language.equals("ar")
+                    ? "خدمة التوقعات غير متاحة مؤقتاً." : "Forecasting is temporarily unavailable.", false, "local");
+        }
+        return new Answer(new AiServiceClient.AiExplanationResponse(safe.explanation() + "\n\n" + provenance(context,language),
+                safe.simulated(),safe.source()), context.metrics(), context.analysis(), context.followUp());
     }
 
-    private record QuestionContext(LocalDate from, LocalDate to, List<Metric> metrics, List<String> limitations) {}
+    static boolean safeExplanation(AiServiceClient.AiExplanationResponse reply) {
+        String text = reply.explanation();
+        if (text == null || text.isBlank() || text.length() > 1200
+                || text.codePoints().anyMatch(c -> Character.isDigit(c) || Character.getType(c) == Character.OTHER_NUMBER)
+                || text.matches("(?is).*(?:https?://|[<>]|javascript:|www\\.).*")) return false;
+        return "simulated".equals(reply.source()) || java.util.Set.of(
+                "Review the verified figures together with their reporting scope.",
+                "Review data coverage before comparing the verified figures.",
+                "Compare the verified alternatives using the supplied assumptions.",
+                "راجع الأرقام المعتمدة مع نطاق التقرير.",
+                "راجع تغطية البيانات قبل مقارنة الأرقام المعتمدة.",
+                "قارن البدائل المعتمدة باستخدام الافتراضات المحددة.").contains(text);
+    }
+
+    private String forecastFollowUp(UUID conversation, UUID requestId) {
+        return jdbc.query("""
+                SELECT m.metrics->>'followUp' AS follow_up
+                FROM assistant_requests previous JOIN assistant_messages m ON m.id=previous.reply_message_id
+                JOIN assistant_requests current ON current.conversation_id=previous.conversation_id AND current.request_id=?
+                WHERE previous.conversation_id=? AND previous.user_message_id < current.user_message_id
+                ORDER BY previous.user_message_id DESC LIMIT 1
+                """, (rs,i)->rs.getString("follow_up"),requestId,conversation).stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
+    private static String safeUnit(String unit) {
+        if (unit == null) return null;
+        return java.util.Set.of("EGP", "count", "percent", "units", "years").contains(unit) ? unit : "recorded unit";
+    }
+
+    private Answer local(String explanation) {
+        return new Answer(new AiServiceClient.AiExplanationResponse(explanation, false, "local"), List.of(), null, null);
+    }
+
+    private static String provenance(AssistantQueries.Context context, String language) {
+        boolean arabic = language.equals("ar");
+        return (arabic ? "**المصدر:** " : "**Source:** ") + context.source() + "\n"
+                + (arabic ? "**النطاق:** " : "**Scope:** ") + context.scope() + "\n"
+                + (arabic ? "**الفترة:** " : "**Period:** ") + context.from() + " – " + context.to() + "\n\n" + context.limitation();
+    }
+
+    private void markAccess(UUID conversation, UUID owner, UUID requestId, boolean enterprise, boolean manager, boolean credit) {
+        if (!enterprise && !manager && !credit) return;
+        transactions.executeWithoutResult(status -> {
+            lockOwner(owner);
+            owned(conversation, owner);
+            var roles = liveRoles(owner);
+            if (manager && !roles.contains("MANAGER")
+                    || enterprise && !roles.contains("MANAGER") && !roles.contains("SUPER_ADMIN")
+                    || credit && !roles.contains("FINANCE")) {
+                throw new NotFoundException("Conversation not found");
+            }
+            if (manager) jdbc.update("UPDATE assistant_conversations SET manager_required=true WHERE id=?", conversation);
+            if (enterprise) jdbc.update("""
+                    UPDATE assistant_messages SET metrics=jsonb_build_object('scope','enterprise','financeRequired',CAST(? AS boolean))
+                    WHERE id=(SELECT user_message_id FROM assistant_requests WHERE conversation_id=? AND request_id=?)
+                    """, credit, conversation, requestId);
+        });
+    }
+
+    private record Answer(AiServiceClient.AiExplanationResponse reply, List<Metric> metrics, AssistantAnalysis analysis, String followUp) {}
+    private record StoredFacts(List<Metric> metrics, AssistantAnalysis analysis, String followUp) {}
+
 
     private static String titleFor(String question) {
         String flat = question.strip().replaceAll("\\s+", " ");
@@ -301,15 +373,24 @@ public class AssistantService {
     private static final String VISIBLE = """
             EXISTS (SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles role ON role.id=ur.role_id
                     WHERE u.id=assistant_conversations.owner_id AND u.is_active
-                    AND (role.name='MANAGER' OR (role.name='ADMIN' AND NOT manager_required)))
+                    AND (role.name='MANAGER' OR (role.name='SUPER_ADMIN' AND NOT manager_required)
+                         OR (role.name='ADMIN' AND NOT manager_required AND NOT EXISTS (
+                             SELECT 1 FROM assistant_messages message WHERE message.conversation_id=assistant_conversations.id
+                             AND (message.metrics @> '{"scope":"enterprise"}'::jsonb
+                                  OR message.metrics @> '[{"name":"Current issued receivables"}]'::jsonb)))))
+            AND (NOT EXISTS (SELECT 1 FROM assistant_messages m WHERE m.conversation_id=assistant_conversations.id
+                              AND m.metrics @> '{"financeRequired":true}'::jsonb)
+                 OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+                            WHERE ur.user_id=assistant_conversations.owner_id AND r.name='FINANCE'))
             """;
 
-    private boolean currentManager(UUID owner) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
-                WHERE u.id=? AND u.is_active AND r.name='MANAGER')
-                """,Boolean.class,owner));
+    private List<String> liveRoles(UUID owner) {
+        return jdbc.queryForList("""
+                SELECT r.name FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+                WHERE u.id=? AND u.is_active
+                """, String.class, owner);
     }
+
 
     private Conversation owned(UUID id, UUID owner) {
         return jdbc.query("SELECT * FROM assistant_conversations WHERE id=? AND owner_id=? AND " + VISIBLE, CONVERSATION, id, owner)
@@ -322,7 +403,7 @@ public class AssistantService {
         jdbc.query("SELECT pg_advisory_xact_lock(48924,hashtext(?))", rs -> { }, owner.toString());
     }
 
-    private long insert(UUID id, String speaker, String body, boolean simulated, String source, List<Metric> metrics) {
+    private long insert(UUID id, String speaker, String body, boolean simulated, String source, Object metrics) {
         try {
             return jdbc.queryForObject("""
                     INSERT INTO assistant_messages(conversation_id,speaker,body,simulated,response_source,metrics)
@@ -335,14 +416,27 @@ public class AssistantService {
     }
 
     private List<Metric> readMetrics(String value) {
-        try { return value == null ? List.of() : json.readValue(value, new TypeReference<>() {}); }
+        try {
+            if (value == null) return List.of();
+            var node = json.readTree(value);
+            if (node.isObject()) node = node.path("metrics");
+            return node.isArray() ? json.convertValue(node, new TypeReference<>() {}) : List.of();
+        }
         catch (JsonProcessingException cause) { throw new IllegalStateException("Could not read assistant metrics", cause); }
+    }
+
+    private AssistantAnalysis readAnalysis(String value) {
+        try {
+            if (value == null) return null;
+            var analysis = json.readTree(value).path("analysis");
+            return analysis.isObject() ? json.treeToValue(analysis, AssistantAnalysis.class) : null;
+        } catch (JsonProcessingException cause) { throw new IllegalStateException("Could not read assistant analysis", cause); }
     }
 
     public record Metric(String name, Number value, String unit) {}
     public record Conversation(UUID id, String title, Instant updatedAt) {}
     public record Message(long id, String speaker, String body, boolean simulated, List<Metric> metrics,
-                          Instant createdAt, UUID requestId, String requestState, String responseSource) {}
+                          Instant createdAt, UUID requestId, String requestState, String responseSource, AssistantAnalysis analysis) {}
     public record History(Conversation conversation, List<Message> messages) {}
     public record SendResult(History history, String error) {}
 }

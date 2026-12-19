@@ -15,6 +15,7 @@ import com.distribumind.shared.document.DocumentNumberService;
 import com.distribumind.shared.exception.ConflictException;
 import com.distribumind.shared.exception.NotFoundException;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -57,6 +58,11 @@ public class DeliveryPlanService {
         var driversById = drivers();
         return plans.list(actor(),enterprise(),access.hasRole("DELIVERY"),siteRead(),status, (long) page * size, size)
                 .stream().map(plan -> withDriver(plan, driversById)).toList();
+    }
+
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('MANAGER','WAREHOUSE','FINANCE','SUPER_ADMIN')")
+    public DeliveryPlanRepository.DashboardCounts dashboardCounts(UUID site, LocalDate from, LocalDate to) {
+        return plans.dashboardCounts(actor(), enterprise(), siteRead(), site, from, to);
     }
 
     @Transactional(readOnly = true)
@@ -242,7 +248,7 @@ public class DeliveryPlanService {
         return get(plan.id(), false);
     }
 
-    private boolean enterprise() { return access.hasRole("MANAGER") || access.hasRole("FINANCE"); }
+    private boolean enterprise() { return access.financialOversight(); }
     private boolean siteRead() { return access.hasRole("WAREHOUSE") || access.hasRole("DELIVERY_COORDINATOR"); }
 
     private Plan find(UUID id) {

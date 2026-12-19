@@ -31,7 +31,11 @@ public class WarehouseAccess {
     }
 
     public boolean oversight() {
-        return hasRole("ADMIN") || hasRole("MANAGER") || hasRole("FINANCE");
+        return hasRole("ADMIN") || financialOversight();
+    }
+
+    public boolean financialOversight() {
+        return hasRole("MANAGER") || hasRole("FINANCE") || hasRole("SUPER_ADMIN");
     }
 
     public List<UUID> assignedSites() {

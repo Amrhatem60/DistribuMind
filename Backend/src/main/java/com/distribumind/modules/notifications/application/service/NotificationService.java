@@ -54,6 +54,11 @@ public class NotificationService implements NotificationFacade {
         return notifications.markAllRead(requireCurrentUserId());
     }
 
+    @Transactional(readOnly = true)
+    public long unreadCount() {
+        return notifications.countByUserIdAndReadFalse(requireCurrentUserId());
+    }
+
     private UUID requireCurrentUserId() {
         return currentUser.currentUserId()
                 .orElseThrow(() -> new IllegalStateException("Authenticated user id is unavailable"));
@@ -61,6 +66,7 @@ public class NotificationService implements NotificationFacade {
 
     private NotificationResponse response(Notification notification) {
         return new NotificationResponse(notification.getId(), notification.getType(),
-                notification.getMessage(), notification.isRead(), notification.getCreatedAt());
+                notification.getMessage(), notification.isRead(), notification.getCreatedAt(),
+                notification.getTitle(), notification.getPriority());
     }
 }

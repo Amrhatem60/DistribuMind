@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/LocaleProvider'
 import { useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { apiRequest, listAllPages } from '../../services/api'
@@ -5,10 +6,11 @@ import { apiRequest, listAllPages } from '../../services/api'
 const titles = { create: 'New return', inspect: 'Inspect return', approve: 'Approve return', receive: 'Receive return', view: 'Return details' }
 
 export function ReturnsPage() {
+  const {t:tr,error:localError,status:localStatus}=useI18n('operations')
   const roles = useOutletContext()?.roles || []
   const warehouse = roles.includes('WAREHOUSE')
   const finance = roles.includes('FINANCE')
-  const allowed = warehouse || finance || roles.some(role => ['MANAGER', 'SALES_REP'].includes(role))
+  const allowed = warehouse || finance || roles.some(role => ['MANAGER', 'SALES_REP', 'SUPER_ADMIN'].includes(role))
   const [records, setRecords] = useState(null)
   const [products, setProducts] = useState([])
   const [warehouses, setWarehouses] = useState([])
@@ -41,30 +43,30 @@ export function ReturnsPage() {
   }
 
   return <div className="page-enter">
-    <div className="page-heading"><div><h1>Returns</h1><p>Inspect and receive delivered goods before Finance approves credit.</p></div>
-      {warehouse && <button className="primary-button" onClick={() => open('create')}>New return</button>}</div>
+    <div className="page-heading"><div><h1>{tr("Returns")}</h1><p>{tr("Inspect and receive delivered goods before Finance approves credit.")}</p></div>
+      {warehouse && <button className="primary-button" onClick={() => open('create')}>{tr("New return")}</button>}</div>
     {allowed ? <section className="panel module-panel">
-      {error && <p role="alert" className="module-error">{error}</p>}
-      {notice && <p role="status" className="procurement-success">{notice}</p>}
+      {error && <p role="alert" className="module-error">{localError(error)}</p>}
+      {notice && <p role="status" className="procurement-success">{localError(notice)}</p>}
       <div className="table-scroll"><table className="data-table">
-        <thead><tr>{['Return', 'Created', 'Items', 'Reason', 'Status', 'Actions'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <thead><tr>{['Return', 'Created', 'Items', 'Reason', 'Status', 'Actions'].map(label => <th key={label} scope="col">{tr(label)}</th>)}</tr></thead>
         <tbody>{records?.length ? records.map(record => <tr key={record.id}>
           <td>{record.number}</td><td>{new Date(record.createdAt).toLocaleDateString(undefined, { timeZone: 'Africa/Cairo' })}</td>
-          <td>{record.items.length}</td><td>{record.reason}</td><td>{record.status}</td>
+          <td>{record.items.length}</td><td>{record.reason}</td><td>{localStatus(record.status)}</td>
           <td><div className="toolbar-actions">
-            <button className="secondary-button small-button" onClick={() => open('view', record)}>View</button>
+            <button className="secondary-button small-button" onClick={() => open('view', record)}>{tr("View")}</button>
             {warehouse && record.status === 'REQUESTED' &&
-              <button className="secondary-button small-button" onClick={() => open('inspect', record)}>Inspect</button>}
+              <button className="secondary-button small-button" onClick={() => open('inspect', record)}>{tr("Inspect")}</button>}
             {finance && record.status === 'RECEIVED' &&
-              <button className="secondary-button small-button" onClick={() => open('approve', record)}>Approve credit</button>}
+              <button className="secondary-button small-button" onClick={() => open('approve', record)}>{tr("Approve credit")}</button>}
             {warehouse && record.status === 'INSPECTED' &&
-              <button className="secondary-button small-button" onClick={() => open('receive', record)}>Receive</button>}
+              <button className="secondary-button small-button" onClick={() => open('receive', record)}>{tr("Receive")}</button>}
           </div></td>
         </tr>) : <tr><td className="empty-cell" colSpan={6}>
-          {error ? 'Unable to load returns.' : records ? 'No returns found.' : 'Loading returns…'}
+          {error ? tr("Unable to load returns.") : records ? tr("No returns found.") : tr("Loading returns…")}
         </td></tr>}</tbody>
       </table></div>
-    </section> : <p role="status">Your role does not have access to returns.</p>}
+    </section> : <p role="status">{tr("Your role does not have access to returns.")}</p>}
     {operation && <ReturnDialog {...operation} products={products} warehouses={warehouses}
       onClose={() => setOperation(null)} onSaved={record => {
         setOperation(null)
@@ -75,6 +77,7 @@ export function ReturnsPage() {
 }
 
 function ReturnDialog({ action, record, products, warehouses, onClose, onSaved }) {
+  const {t:tr,error:localError}=useI18n('operations')
   const dialog = useRef(null)
   const [invoices, setInvoices] = useState(null)
   const [invoice, setInvoice] = useState('')
@@ -152,45 +155,44 @@ function ReturnDialog({ action, record, products, warehouses, onClose, onSaved }
   return <dialog ref={dialog} className="modal procurement-dialog" aria-labelledby="return-title"
     onCancel={event => { event.preventDefault(); if (!saving) onClose() }}>
     <form onSubmit={submit}>
-      <div className="modal-head"><h2 id="return-title">{titles[action]}{record && ` · ${record.number}`}</h2></div>
+      <div className="modal-head"><h2 id="return-title">{tr(titles[action])}{record && ` · ${record.number}`}</h2></div>
       {create && <>
         <div className="modal-fields">
-          <label>Issued invoice<select value={invoice} required onChange={event => {
+          <label>{tr("Issued invoice")}<select value={invoice} required onChange={event => {
             setInvoice(event.target.value); setItems([]); setLoading(Boolean(event.target.value)); setError('')
-          }}><option value="">{invoices ? 'Select…' : 'Loading invoices…'}</option>
+          }}><option value="">{invoices ? tr("Select…") : tr("Loading invoices…")}</option>
             {invoices?.map(item => <option key={item.id} value={item.id}>{item.number}</option>)}
           </select></label>
-          <label>Reason<input name="reason" maxLength={1000} required /></label>
+          <label>{tr("Reason")}<input name="reason" maxLength={1000} required /></label>
         </div>
-        {loading && <p className="procurement-note" role="status">Loading eligible items…</p>}
-        {invoice && !loading && !items.length && !error && <p className="procurement-note">No remaining quantity is eligible for return.</p>}
+        {loading && <p className="procurement-note" role="status">{tr("Loading eligible items…")}</p>}
+        {invoice && !loading && !items.length && !error && <p className="procurement-note">{tr("No remaining quantity is eligible for return.")}</p>}
         <div className="modal-fields">{items.map(item => <label key={item.fulfilmentItemId}>
-          {productName(item.productId)} · {item.remaining} available
-          <input type="number" name={`quantity-${item.fulfilmentItemId}`} min="0.001" max={item.remaining} step="0.001" />
+          {productName(item.productId)} · {item.remaining}{" "+tr("available")+" "}<input type="number" name={`quantity-${item.fulfilmentItemId}`} min="0.001" max={item.remaining} step="0.001" />
         </label>)}</div>
       </>}
       {action === 'inspect' && record.items.map(item => <fieldset key={item.id} className="procurement-line modal-fields">
         <legend>{productName(item.productId)} · {item.quantity}</legend>
-        <label>Disposition<select name={`disposition-${item.id}`} required value={dispositions[item.id] || ''}
+        <label>{tr("Disposition")}<select name={`disposition-${item.id}`} required value={dispositions[item.id] || ''}
           onChange={event => setDispositions({ ...dispositions, [item.id]: event.target.value })}>
-          <option value="">Select…</option><option value="RESTOCKABLE">Restockable</option>
-          <option value="DAMAGED">Damaged</option><option value="REJECTED">Rejected</option>
+          <option value="">{tr("Select…")}</option><option value="RESTOCKABLE">{tr("Restockable")}</option>
+          <option value="DAMAGED">{tr("Damaged")}</option><option value="REJECTED">{tr("Rejected")}</option>
         </select></label>
-        {dispositions[item.id] === 'RESTOCKABLE' && <label>Warehouse<select name={`warehouse-${item.id}`} required>
-          <option value="">Select…</option>{warehouses.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
+        {dispositions[item.id] === 'RESTOCKABLE' && <label>{tr("Warehouse")}<select name={`warehouse-${item.id}`} required>
+          <option value="">{tr("Select…")}</option>{warehouses.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
         </select></label>}
-        <label>Inspection notes<input name={`notes-${item.id}`} maxLength={1000} /></label>
+        <label>{tr("Inspection notes")}<input name={`notes-${item.id}`} maxLength={1000} /></label>
       </fieldset>)}
       {viewing && <ul className="procurement-items">{record.items.map(item => <li key={item.id}>
         <strong>{productName(item.productId)}</strong><span>{item.quantity} · {item.disposition}</span>
       </li>)}</ul>}
-      {action === 'approve' && <p className="procurement-note">Approve the accepted items and apply their credit to the original invoice?</p>}
-      {action === 'receive' && <p className="procurement-note">Receive the return and post stock for the restockable items?</p>}
-      {error && <p role="alert" className="error-text">{error}</p>}
+      {action === 'approve' && <p className="procurement-note">{tr("Approve the accepted items and apply their credit to the original invoice?")}</p>}
+      {action === 'receive' && <p className="procurement-note">{tr("Receive the return and post stock for the restockable items?")}</p>}
+      {error && <p role="alert" className="error-text">{localError(error)}</p>}
       <div className="modal-actions">
-        <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Close</button>
+        <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>{tr("Close")}</button>
         {!viewing && <button className="primary-button" disabled={saving || (create && (loading || !items.length))}>
-          {saving ? 'Saving…' : create ? 'Save request' : titles[action]}
+          {saving ? tr("Saving…") : create ? tr("Save request") : titles[action]}
         </button>}
       </div>
     </form>

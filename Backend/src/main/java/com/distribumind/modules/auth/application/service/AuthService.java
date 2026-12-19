@@ -3,9 +3,7 @@ package com.distribumind.modules.auth.application.service;
 import com.distribumind.modules.auth.domain.model.RefreshToken;
 import com.distribumind.modules.auth.domain.model.User;
 import com.distribumind.modules.auth.infrastructure.persistence.repository.RefreshTokenRepository;
-import com.distribumind.modules.auth.infrastructure.persistence.repository.RoleRepository;
 import com.distribumind.modules.auth.infrastructure.persistence.repository.UserRepository;
-import com.distribumind.modules.auth.domain.model.Role;
 import com.distribumind.modules.auth.presentation.dto.AuthDtos.*;
 import com.distribumind.shared.exception.ConflictException;
 import com.distribumind.shared.exception.NotFoundException;
@@ -26,7 +24,6 @@ import javax.imageio.stream.ImageInputStream;
 import java.util.Iterator;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -36,67 +33,77 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
-    private final RoleRepository roles;
 
     public AuthService(UserRepository users,
                        RefreshTokenRepository refreshTokens,
                        PasswordEncoder passwordEncoder,
-                       JwtService jwtService,
-                       RoleRepository roles) {
+                       JwtService jwtService) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
-        this.roles = roles;
     }
 
     public TokenResponse login(LoginRequest request) {
         User user = users.findByEmailIgnoreCase(request.email().trim())
                 .orElseThrow(() -> new ConflictException("Invalid email or password"));
-        if (!user.isActive() || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (!user.isActive()) throw new ConflictException("Invalid email or password");
+        user = users.findByIdForUpdate(user.getId()).orElseThrow(() -> new ConflictException("Invalid email or password"));
+        if (!user.isActive() || !user.getEmail().equalsIgnoreCase(request.email().trim())
+                || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new ConflictException("Invalid email or password");
         }
         return issue(user);
     }
 
+    public TokenResponse loginWithVerifiedChallenge(UUID id, String identity) {
+        User user = users.findByIdForUpdate(id).orElseThrow(PasswordlessAccounts::denied);
+        if (!user.isActive() || user.isActivationPending() || user.getRoles().isEmpty()
+                || !identity.startsWith("+") && !user.getEmail().equalsIgnoreCase(identity)) {
+            throw PasswordlessAccounts.denied();
+        }
+        return issue(user);
+    }
+
     public TokenResponse refresh(RefreshRequest request) {
+        UUID userId;
+        try {
+            userId = refreshOwner(request.refreshToken());
+        } catch (RuntimeException failure) {
+            throw new ConflictException("Refresh token is invalid or expired");
+        }
+        User user = users.findByIdForUpdate(userId)
+                .orElseThrow(() -> new ConflictException("Refresh token is invalid or expired"));
         String hash = hash(request.refreshToken());
         RefreshToken stored = refreshTokens.findByTokenHash(hash)
                 .orElseThrow(() -> new ConflictException("Refresh token is invalid"));
         if (stored.getRevokedAt() != null || stored.getExpiresAt().isBefore(java.time.Instant.now())) {
             throw new ConflictException("Refresh token is invalid or expired");
         }
-        if (!"refresh".equals(jwtService.parse(request.refreshToken()).get("type", String.class))) {
-            throw new ConflictException("Refresh token is invalid");
-        }
-        User user = stored.getUser();
-        if (!user.isActive()) {
+        if (!stored.getUser().getId().equals(userId) || !user.isActive()) {
             throw new ConflictException("Refresh token is invalid or expired");
         }
-        stored.revoke();
-        return issue(user);
+        Issued session = issueSession(user);
+        stored.replaceWith(session.id());
+        return session.response();
     }
 
     public void logout(LogoutRequest request) {
-        refreshTokens.findByTokenHash(hash(request.refreshToken()))
-                .ifPresent(RefreshToken::revoke);
+        UUID userId;
+        try {
+            userId = refreshOwner(request.refreshToken());
+        } catch (RuntimeException invalid) {
+            return;
+        }
+        if (users.findByIdForUpdate(userId).isPresent()) {
+            refreshTokens.revokeSessionChain(hash(request.refreshToken()), userId, java.time.Instant.now());
+        }
     }
 
-    public TokenResponse register(RegisterRequest request) {
-        String email = request.email().trim().toLowerCase();
-        if (!request.password().equals(request.confirmPassword())) {
-            throw new ConflictException("Password confirmation does not match");
-        }
-        if (users.findByEmailIgnoreCase(email).isPresent()) {
-            throw new ConflictException("Email already exists");
-        }
-        Role defaultRole = roles.findByName("SALES_REP")
-                .orElseThrow(() -> new NotFoundException("Default role not found"));
-        User user = new User(request.fullName().trim(), email, passwordEncoder.encode(request.password()));
-        user.setPhone(clean(request.phone()));
-        user.setRoles(Set.of(defaultRole));
-        users.save(user);
-        return issue(user);
+    private UUID refreshOwner(String token) {
+        var claims = jwtService.parse(token);
+        if (!"refresh".equals(claims.get("type", String.class))) throw new IllegalArgumentException();
+        return UUID.fromString(claims.get("uid", String.class));
     }
 
     public UserResponse uploadProfilePicture(String email, MultipartFile file) {
@@ -168,10 +175,18 @@ public class AuthService {
     }
 
     private TokenResponse issue(User user) {
-        String accessToken = jwtService.createAccessToken(user);
+        return issueSession(user).response();
+    }
+
+    private record Issued(UUID id, TokenResponse response) {}
+
+    private Issued issueSession(User user) {
         String refreshToken = jwtService.createRefreshToken(user);
-        refreshTokens.save(new RefreshToken(user, hash(refreshToken), jwtService.refreshExpiry()));
-        return new TokenResponse(accessToken, refreshToken, jwtService.getAccessLifetimeSeconds(), toResponse(user));
+        String session = hash(refreshToken);
+        String accessToken = jwtService.createAccessToken(user, session);
+        RefreshToken stored = refreshTokens.save(new RefreshToken(user, session, jwtService.refreshExpiry()));
+        return new Issued(stored.getId(),
+                new TokenResponse(accessToken, refreshToken, jwtService.getAccessLifetimeSeconds(), toResponse(user)));
     }
 
     private UserResponse toResponse(User user) {
@@ -184,10 +199,6 @@ public class AuthService {
                 user.getPhone(),
                 user.getProfilePictureUrl()
         );
-    }
-
-    private String clean(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private String hash(String token) {

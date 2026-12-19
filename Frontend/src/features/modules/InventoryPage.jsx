@@ -1,6 +1,10 @@
+import { useI18n } from '../../i18n/LocaleProvider'
 import { useEffect, useRef, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { apiRequest, listAllPages } from '../../services/api'
+import { ReplenishmentPanel } from '../optimization/ReplenishmentPanel'
+import { ProductCapacityRecommendation } from '../optimization/ProductCapacityRecommendation'
+import { StockRiskRecommendation } from '../optimization/StockRiskRecommendation'
 
 const balanceColumns = [['productId', 'Product'], ['warehouseId', 'Warehouse'], ['quantity', 'On hand'],
   ['reservedQuantity', 'Reserved'], ['availableQuantity', 'Available']]
@@ -13,7 +17,6 @@ const reorderColumns = [['productId', 'Product'], ['warehouseId', 'Warehouse'], 
 const reviewColumns = [['productId', 'Product'], ['warehouseId', 'Warehouse'], ['quantity', 'Quantity'],
   ['direction', 'Direction'], ['reason', 'Reason'], ['status', 'Status']]
 const paths = { reviews: '/adjustments', balances: '/balances', movements: '/movements', transfers: '/transfers', reorder: '/reorder-levels' }
-const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' })
 const label = value => value.replaceAll('_', ' ').toLowerCase().replace(/^./, char => char.toUpperCase())
 const actionTitle = { dispatch: 'Dispatch transfer', cancel: 'Cancel transfer', receive: 'Receive transfer', create: 'New transfer',
   adjustment: 'Request stock adjustment', approve: 'Approve stock adjustment', reorder: 'Set reorder level',
@@ -22,18 +25,20 @@ const actionTitle = { dispatch: 'Dispatch transfer', cancel: 'Cancel transfer', 
   confirm_destination: 'Confirm destination evidence', approve_loss: 'Approve loss', resolve: 'Post disposition' }
 
 export function InventoryPage() {
+  const {t:tr,error:localError,number,money,date,status:localStatus}=useI18n('operations')
   const roles = useOutletContext()?.roles || []
   const warehouseOperator = roles.includes('WAREHOUSE')
   const manager = roles.includes('MANAGER')
-  const canReadLedger = roles.some(role => ['ADMIN', 'MANAGER', 'PURCHASING', 'WAREHOUSE', 'FINANCE'].includes(role))
+  const canReadLedger = roles.some(role => ['ADMIN', 'MANAGER', 'PURCHASING', 'WAREHOUSE', 'FINANCE', 'SUPER_ADMIN'].includes(role))
   const mayAdjust = manager || warehouseOperator
-  const views = ['balances', ...(canReadLedger ? ['movements'] : []), ...(mayAdjust || roles.includes('FINANCE') ? ['transfers'] : []),
+  const views = ['balances', ...(canReadLedger ? ['movements'] : []), ...(mayAdjust || roles.includes('FINANCE') || roles.includes('SUPER_ADMIN') ? ['transfers'] : []),
     ...(warehouseOperator ? ['reviews'] : []),
     ...(mayAdjust || roles.includes('PURCHASING') ? ['reorder'] : [])]
   const [requestedView, setView] = useState('balances')
   const view = views.includes(requestedView) ? requestedView : 'balances'
-  const [productId, setProductId] = useState('')
-  const [warehouseId, setWarehouseId] = useState('')
+  const [params]=useSearchParams()
+  const [productId, setProductId] = useState(params.get('productId')||'')
+  const [warehouseId, setWarehouseId] = useState(params.get('warehouseId')||'')
   const [page, setPage] = useState(0)
   const [revision, setRevision] = useState(0)
   const [data, setData] = useState(null)
@@ -92,18 +97,18 @@ export function InventoryPage() {
     const value = row[key]
     if (key === 'productId') return products.find(product => product.id === value)?.name || value
     if (key.toLowerCase().endsWith('warehouseid')) return warehouses.find(warehouse => warehouse.id === value)?.name || value
-    if (key === 'averageCost') return row.averageCostKnown ? Number(value).toFixed(6) : row.quantity === 0 ? '—' : 'Unknown'
+    if (key === 'averageCost') return row.averageCostKnown ? number(value,{minimumFractionDigits:6,maximumFractionDigits:6}) : row.quantity === 0 ? '—' : 'Unknown'
     if (key === 'carryingValue') return value == null
-      ? row.knownValueSubtotal == null ? 'Unavailable' : `EGP ${Number(row.knownValueSubtotal).toFixed(2)} known subtotal`
-      : `EGP ${Number(value).toFixed(2)}`
-    if (key === 'valuationState') return row.valuationHold || (value === 'KNOWN' ? 'Complete' : 'No stock')
-    if (key === 'lowStock') return value ? 'Low stock' : 'Sufficient'
+      ? row.knownValueSubtotal == null ? tr('Unavailable') : tr('{amount} known subtotal',{amount:money(row.knownValueSubtotal)})
+      : money(value)
+    if (key === 'valuationState') return row.valuationHold || tr(value==='KNOWN'?'Complete':'No stock')
+    if (key === 'lowStock') return tr(value?'Low stock':'Sufficient')
     if (key === 'items') return value.map(item =>
       `${products.find(product => product.id === item.productId)?.sku || item.productId} × ${item.quantity}`).join(', ')
     if (value == null) return '—'
-    if (key.endsWith('At')) return dateTime.format(new Date(value))
-    if (key === 'movementType' || key === 'status') return value === 'POSTED' ? 'Received' : label(value)
-    return String(value)
+    if (key.endsWith('At')) return date(value,{dateStyle:'medium',timeStyle:'short'})
+    if (key === 'movementType' || key === 'status') return value === 'POSTED' ? tr('Received') : localStatus(value)
+    return typeof value==='number'?number(value):String(value)
   }
 
   function open(action, record, caseId) {
@@ -113,57 +118,65 @@ export function InventoryPage() {
 
   return <div className="page-enter">
     <div className="page-heading">
-      <div><h1>Inventory</h1><p>{canReadLedger ? 'Review stock by warehouse and reconcile changes against the ledger.'
-        : 'Check available stock for a specific product and warehouse.'}</p></div>
-      <div className="heading-actions">
-        {warehouseOperator && <button className="secondary-button" onClick={() => open('adjustment')}>Request adjustment</button>}
-        {warehouseOperator && <button className="primary-button" onClick={() => open('create')}>New transfer</button>}
+      <div><h1>{tr("Inventory")}</h1><p>{canReadLedger ? tr("Review stock by warehouse and reconcile changes against the ledger.")
+        : tr("Check available stock for a specific product and warehouse.")}</p></div>
+      <div className="heading-actions">{canReadLedger&&<Link className="secondary-button" to={'/inventory/stock-health?'+new URLSearchParams(warehouseId?{warehouseId}:{})}>{tr('Stock health')}</Link>}
+        {warehouseOperator && <button className="secondary-button" onClick={() => open('adjustment')}>{tr("Request adjustment")}</button>}
+        {warehouseOperator && <button className="primary-button" onClick={() => open('create')}>{tr("New transfer")}</button>}
       </div>
     </div>
-    <section className="panel module-panel" aria-label="Inventory records">
+    <section className="panel module-panel" aria-label={tr("Inventory records")}>
       <div className="table-toolbar inventory-toolbar">
-        <div className="toolbar-actions" aria-label="Inventory views">
+        <div className="toolbar-actions" aria-label={tr("Inventory views")}>
           {views.map(option => <button key={option} aria-pressed={view === option}
             className={view === option ? 'primary-button small-button' : 'secondary-button small-button'}
-            onClick={() => { setView(option); setPage(0) }}>{option === 'reorder' ? 'Reorder levels' : option === 'reviews' ? 'Adjustment reviews' : label(option)}</button>)}
+            onClick={() => { setView(option); setPage(0) }}>{option === 'reorder' ? tr("Reorder levels") : option === 'reviews' ? tr("Adjustment reviews") : tr(label(option))}</button>)}
         </div>
         <div className="toolbar-actions">
-          {view === 'reorder' && warehouseOperator && <button className="secondary-button small-button" onClick={() => open('reorder')}>Set reorder level</button>}
-          <button className="secondary-button small-button" onClick={() => setRevision(value => value + 1)}>Refresh</button>
+          {view === 'reorder' && warehouseOperator && <button className="secondary-button small-button" onClick={() => open('reorder')}>{tr("Set reorder level")}</button>}
+          <button className="secondary-button small-button" onClick={() => setRevision(value => value + 1)}>{tr("Refresh")}</button>
         </div>
       </div>
       {!['transfers', 'reviews'].includes(view) && lookup && <div className="table-toolbar modal-fields inventory-toolbar">
-        <label>Product<select value={productId} onChange={event => { setProductId(event.target.value); setPage(0) }}>
-          <option value="">All products</option>
+        <label>{tr("Product")}<select value={productId} onChange={event => { setProductId(event.target.value); setPage(0) }}>
+          <option value="">{tr("All products")}</option>
           {products.map(product => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}
         </select></label>
-        <label>Warehouse<select value={warehouseId} onChange={event => { setWarehouseId(event.target.value); setPage(0) }}>
-          <option value="">All warehouses</option>
+        <label>{tr("Warehouse")}<select value={warehouseId} onChange={event => { setWarehouseId(event.target.value); setPage(0) }}>
+          <option value="">{tr("All warehouses")}</option>
           {lookup.warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
         </select></label>
       </div>}
       {(error || lookupError) && <p className="module-error" role="alert">{[error, lookupError].filter(Boolean).join(' ')}</p>}
-      {notice && <p className="procurement-success" role="status">{notice}</p>}
+      {view==='balances'&&productId&&roles.some(role=>['MANAGER','PURCHASING'].includes(role))&&<section className="panel">
+        <ReplenishmentPanel key={productId+'/'+warehouseId} productId={productId} warehouseId={warehouseId}/>
+        {manager&&<Link className="secondary-button" to={'/operations-research?type=WAREHOUSE&productId='+encodeURIComponent(productId)}>{tr("Plan warehouse allocation")}</Link>}
+        {manager&&<Link className="secondary-button" to={'/operations-research?procurement=rebalance&productId='+encodeURIComponent(productId)}>{tr("Plan stock rebalancing")}</Link>}
+        {manager&&<Link className="secondary-button" to={'/operations-research?'+new URLSearchParams({resource:'transport',productId,warehouseId})}>{tr("Multi-product distribution planning")}</Link>}
+        {manager&&<ProductCapacityRecommendation key={productId+'/'+warehouseId} productId={productId} warehouseId={warehouseId}/>}
+        {manager&&<StockRiskRecommendation key={'risk-'+productId+'/'+warehouseId} productId={productId} warehouseId={warehouseId}/>}
+      </section>}
+      {notice && <p className="procurement-success" role="status">{localError(notice)}</p>}
       <div className="table-scroll"><table className="data-table">
-        <thead><tr>{columns.map(([key, title]) => <th key={key} scope="col">{title}</th>)}
-          {showActions && <th scope="col">Actions</th>}</tr></thead>
+        <thead><tr>{columns.map(([key, title]) => <th key={key} scope="col">{tr(title)}</th>)}
+          {showActions && <th scope="col">{tr("Actions")}</th>}</tr></thead>
         <tbody>{currentData?.content.length ? currentData.content.map(row => <tr key={row.id ?? `${row.productId}-${row.warehouseId}`}>
           {columns.map(([key]) => <td key={key}>{cellText(row, key)}</td>)}
           {showActions && <td><div className="toolbar-actions">
             {view === 'transfers' && <button className="secondary-button small-button"
-              onClick={() => open('details', row)}>Transfer details</button>}
+              onClick={() => open('details', row)}>{tr("Transfer details")}</button>}
             {(row.allowedActions || (row.canApprove ? ['approve'] : [])).map(action => <button key={action}
-              className="secondary-button small-button" onClick={() => open(action, row)}>{actionTitle[action]}</button>)}
+              className="secondary-button small-button" onClick={() => open(action, row)}>{tr(actionTitle[action])}</button>)}
           </div></td>}
         </tr>) : <tr><td className="empty-cell" colSpan={columns.length + Number(showActions)}>
-          {error ? 'Unable to load records.' : currentData ? 'No records found.' : 'Loading records…'}
+          {error ? tr("Unable to load records.") : currentData ? tr("No records found.") : tr("Loading records…")}
         </td></tr>}</tbody>
       </table></div>
       {view === 'movements' && <div className="table-footer">
-        <span>{currentData?.totalElements ?? 0} movements</span>
+        <span>{currentData?.totalElements ?? 0}{" "+tr("movements")}</span>
         <div>
-          <button disabled={!currentData || page === 0} onClick={() => setPage(value => value - 1)}>Previous</button>
-          <button disabled={!currentData || page + 1 >= currentData.totalPages} onClick={() => setPage(value => value + 1)}>Next</button>
+          <button disabled={!currentData || page === 0} onClick={() => setPage(value => value - 1)}>{tr("Previous")}</button>
+          <button disabled={!currentData || page + 1 >= currentData.totalPages} onClick={() => setPage(value => value + 1)}>{tr("Next")}</button>
         </div>
       </div>}
     </section>
@@ -181,6 +194,7 @@ export function InventoryPage() {
 }
 
 function TransferDetails({ record, products, onClose, onCommand }) {
+  const {t:tr,date,status:localStatus}=useI18n('operations')
   const dialog = useRef(null)
   useEffect(() => {
     const node = dialog.current
@@ -193,38 +207,39 @@ function TransferDetails({ record, products, onClose, onCommand }) {
   }
   const dispatch = record.history?.find(event => event.action === 'DISPATCH')
   return <dialog className="modal procurement-dialog" ref={dialog} aria-labelledby="transfer-details" onCancel={onClose}>
-    <div className="modal-head"><h2 id="transfer-details">Transfer details</h2></div>
+    <div className="modal-head"><h2 id="transfer-details">{tr("Transfer details")}</h2></div>
     {record.hold && <p role="status">{record.hold}</p>}
-    {record.legacyClassification && <p>{label(record.legacyClassification)}</p>}
-    <p>{label(record.status)} {record.revision && '· Revision ' + record.revision}</p>
-    {dispatch && <p>Custodian {dispatch.evidence.custodian}. Handover evidence {dispatch.evidence.evidence}.</p>}
+    {record.legacyClassification && <p>{localStatus(record.legacyClassification)}</p>}
+    <p>{localStatus(record.status)} {record.revision && '· Revision ' + record.revision}</p>
+    {dispatch && <p>{tr("Custodian")+" "}{dispatch.evidence.custodian}{tr(". Handover evidence")+" "}{dispatch.evidence.evidence}.</p>}
     {record.custody?.length > 0 && <table className="data-table"><thead><tr>
-      <th>Product</th><th>Reserved</th><th>Dispatched</th><th>Remaining</th><th>Custody value</th>
+      <th>{tr("Product")}</th><th>{tr("Reserved")}</th><th>{tr("Dispatched")}</th><th>{tr("Remaining")}</th><th>{tr("Custody value")}</th>
     </tr></thead><tbody>{record.custody.map(line => <tr key={line.lineId}>
       <td>{product(line.lineId)}</td><td>{line.reservedQuantity}</td><td>{line.shippedQuantity ?? '—'}</td>
       <td>{line.remainingQuantity ?? '—'}</td><td>{line.remainingValue == null ? '—' : 'EGP ' + line.remainingValue}</td>
     </tr>)}</tbody></table>}
     {record.discrepancies?.map(issue => <fieldset key={issue.id} className="procurement-line">
-      <legend>{label(issue.kind)} · {product(issue.lineId)}</legend>
-      <p>{issue.quantity} units · EGP {issue.value} · {issue.resolved ? 'Resolved' : 'Open'}</p>
+      <legend>{localStatus(issue.kind)} · {product(issue.lineId)}</legend>
+      <p>{issue.quantity}{" "+tr("units · EGP")+" "}{issue.value} · {issue.resolved ? tr("Resolved") : tr("Open")}</p>
       <p>{issue.location} · {issue.evidence}</p>
       <div className="toolbar-actions">{issue.allowedActions.map(action => <button key={action}
         className="secondary-button small-button" onClick={() => onCommand(action.toLowerCase(), record, issue.id)}>
         {actionTitle[action.toLowerCase()]}
       </button>)}</div>
     </fieldset>)}
-    {record.history?.length > 0 && <details><summary>Transfer history</summary><ul>
+    {record.history?.length > 0 && <details><summary>{tr("Transfer history")}</summary><ul>
       {record.history.map(event => <li key={event.id}>
-        {label(event.action)} · {dateTime.format(new Date(event.recordedAt))}
+        {localStatus(event.action)} · {date(event.recordedAt,{dateStyle:'medium',timeStyle:'short'})}
         {event.evidence.evidence && ' · ' + event.evidence.evidence}
-        {event.lines.map(line => <div key={line.lineId}>{product(line.lineId)} · {line.quantity} units · EGP {line.value}</div>)}
+        {event.lines.map(line => <div key={line.lineId}>{product(line.lineId)} · {line.quantity}{" "+tr("units · EGP")+" "}{line.value}</div>)}
       </li>)}
     </ul></details>}
-    <div className="modal-actions"><button className="secondary-button" onClick={onClose}>Back</button></div>
+    <div className="modal-actions"><button className="secondary-button" onClick={onClose}>{tr("Back")}</button></div>
   </dialog>
 }
 
 function StockDialog({ action, record, caseId, lookup, lookupError, onClose, onSaved }) {
+  const {t:tr,error:localError}=useI18n('operations')
   const dialog = useRef(null)
   const nextKey = useRef(1)
   const [lines, setLines] = useState([0])
@@ -251,15 +266,15 @@ function StockDialog({ action, record, caseId, lookup, lookupError, onClose, onS
     return () => { if (element.open) element.close() }
   }, [])
 
-  const productField = name => <label>Product<select name={name} required>
-    <option value="">Select…</option>
+  const productField = name => <label>{tr("Product")}<select name={name} required>
+    <option value="">{tr("Select…")}</option>
     {products.map(product => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}
   </select></label>
   const warehouseField = (name, title) => <label>{title}<select name={name} required>
-    <option value="">Select…</option>
+    <option value="">{tr("Select…")}</option>
     {warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
   </select></label>
-  const quantityField = name => <label>Quantity<input name={name} type="number" min="0.001" step="0.001" required /></label>
+  const quantityField = name => <label>{tr("Quantity")}<input name={name} type="number" min="0.001" step="0.001" required /></label>
 
   async function submit(event) {
     event.preventDefault()
@@ -321,36 +336,36 @@ function StockDialog({ action, record, caseId, lookup, lookupError, onClose, onS
   return <dialog ref={dialog} className="modal procurement-dialog" aria-labelledby="stock-dialog-title"
     onCancel={event => { event.preventDefault(); if (!saving) onClose() }}>
     <form onSubmit={submit}>
-      <div className="modal-head"><h2 id="stock-dialog-title">{actionTitle[action]}</h2></div>
+      <div className="modal-head"><h2 id="stock-dialog-title">{tr(actionTitle[action])}</h2></div>
       {hasFields && !canSave && <p className="procurement-note">
-        {lookupError || (lookup ? 'Active products and warehouses are required.' : 'Loading products and warehouses…')}
+        {lookupError || (lookup ? tr("Active products and warehouses are required.") : tr("Loading products and warehouses…"))}
       </p>}
       {adjustment && canSave && <div className="modal-fields">
         {productField('productId')}{warehouseField('warehouseId', 'Warehouse')}{quantityField('quantity')}
-        <label>Direction<select name="direction" required><option value="IN">Increase</option><option value="OUT">Decrease</option></select></label>
-        <label>Reason<input name="reason" required maxLength={500} /></label>
+        <label>{tr("Direction")}<select name="direction" required><option value="IN">{tr("Increase")}</option><option value="OUT">{tr("Decrease")}</option></select></label>
+        <label>{tr("Reason")}<input name="reason" required maxLength={500} /></label>
       </div>}
       {reorder && canSave && <div className="modal-fields">
         {productField('productId')}{warehouseField('warehouseId', 'Warehouse')}
-        <label>Reorder level<input name="reorderLevel" type="number" min="0" step="0.001" required /></label>
-        <label>Target quantity<input name="targetQuantity" type="number" min="0" step="0.001" /></label>
+        <label>{tr("Reorder level")}<input name="reorderLevel" type="number" min="0" step="0.001" required /></label>
+        <label>{tr("Target quantity")}<input name="targetQuantity" type="number" min="0" step="0.001" /></label>
       </div>}
       {creating && canSave && <>
         <div className="modal-fields">
           {warehouseField('sourceWarehouseId', 'Source warehouse')}
           {warehouseField('destinationWarehouseId', 'Destination warehouse')}
-          <label>Notes<input name="notes" maxLength={500} /></label>
+          <label>{tr("Notes")}<input name="notes" maxLength={500} /></label>
         </div>
         {lines.map((line, index) => <fieldset key={line} className="procurement-line modal-fields">
-          <legend>Item {index + 1}</legend>
+          <legend>{tr("Item")+" "}{index + 1}</legend>
           {productField(`product-${line}`)}{quantityField(`quantity-${line}`)}
           {lines.length > 1 && <button type="button" className="secondary-button"
-            onClick={() => setLines(current => current.filter(key => key !== line))}>Remove item {index + 1}</button>}
+            onClick={() => setLines(current => current.filter(key => key !== line))}>{tr("Remove item")+" "}{index + 1}</button>}
         </fieldset>)}
         <button type="button" className="secondary-button" onClick={() => {
           const key = nextKey.current++
           setLines(current => [...current, key])
-        }}>Add item</button>
+        }}>{tr("Add item")}</button>
       </>}
       {transferCommand && <div className="modal-fields">
         {withQuantity && record.items.map(line => <div key={line.id} className="procurement-line modal-fields">
@@ -358,30 +373,29 @@ function StockDialog({ action, record, caseId, lookup, lookupError, onClose, onS
             <input type="number" name={'qty-' + line.id} min="0" step="0.001"
               defaultValue={action === 'revise' ? line.quantity : undefined} />
           </label>
-          {action === 'receive' && <label>Rejected or damaged quantity
-            <input type="number" name={'reject-' + line.id} min="0" step="0.001" /></label>}
+          {action === 'receive' && <label>{tr("Rejected or damaged quantity")+" "}<input type="number" name={'reject-' + line.id} min="0" step="0.001" /></label>}
         </div>)}
         {['receive', 'investigate'].includes(action) && <>
-          <label>Discrepancy type<select name="kind" required={action === 'investigate'}>
-            <option value="">Select if needed</option>
+          <label>{tr("Discrepancy type")}<select name="kind" required={action === 'investigate'}>
+            <option value="">{tr("Select if needed")}</option>
             {(action === 'receive' ? ['DAMAGED', 'REJECTED'] : ['SHORT', 'DAMAGED', 'REJECTED', 'MISSING', 'UNKNOWN_CUSTODY'])
               .map(kind => <option key={kind} value={kind}>{label(kind)}</option>)}
           </select></label>
-          <label>Location or last known custody<input name="location" required={action === 'investigate'} maxLength={240} /></label>
+          <label>{tr("Location or last known custody")}<input name="location" required={action === 'investigate'} maxLength={240} /></label>
         </>}
-        {action === 'dispatch' && <label>Named custodian<input name="custodian" required maxLength={240} /></label>}
+        {action === 'dispatch' && <label>{tr("Named custodian")}<input name="custodian" required maxLength={240} /></label>}
         {action === 'propose' && <>
-          <label>Disposition<select name="disposition" value={disposition} onChange={event => setDisposition(event.target.value)}>
-            <option value="RECEIVE">Verified destination receipt</option>
-            <option value="RETURN">Return to source</option>
-            <option value="LOSS">Documented loss or damage disposition</option>
+          <label>{tr("Disposition")}<select name="disposition" value={disposition} onChange={event => setDisposition(event.target.value)}>
+            <option value="RECEIVE">{tr("Verified destination receipt")}</option>
+            <option value="RETURN">{tr("Return to source")}</option>
+            <option value="LOSS">{tr("Documented loss or damage disposition")}</option>
           </select></label>
-          {disposition === 'LOSS' && <label>Independent Finance reviewer<select name="financeReviewerId" required>
-            <option value="">Select reviewer</option>
+          {disposition === 'LOSS' && <label>{tr("Independent Finance reviewer")}<select name="financeReviewerId" required>
+            <option value="">{tr("Select reviewer")}</option>
             {record.financeReviewers.map(reviewer => <option key={reviewer.id} value={reviewer.id}>{reviewer.name}</option>)}
           </select></label>}
         </>}
-        {(evidenceRequired || action === 'revise') && <label>{action === 'revise' ? 'Updated notes' : 'Evidence or reason'}
+        {(evidenceRequired || action === 'revise') && <label>{action === 'revise' ? tr("Updated notes") : tr("Evidence or reason")}
           <input name="evidence" required={evidenceRequired} maxLength={500} /></label>}
       </div>}
       {!hasFields && !transferCommand && <p className="procurement-note">{{
@@ -390,11 +404,11 @@ function StockDialog({ action, record, caseId, lookup, lookupError, onClose, onS
         cancel: 'Cancel this draft transfer?',
         approve: 'Approve and post this adjustment to the stock ledger?',
       }[action]}</p>}
-      {error && <p className="error-text" role="alert">{error}</p>}
+      {error && <p className="error-text" role="alert">{localError(error)}</p>}
       <div className="modal-actions">
-        <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Back</button>
+        <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>{tr("Back")}</button>
         <button className="primary-button" disabled={saving || !canSave}>
-          {saving ? 'Saving…' : creating ? 'Save draft' : adjustment ? 'Submit for review' : actionTitle[action]}
+          {saving ? tr("Saving…") : creating ? tr("Save draft") : adjustment ? tr("Submit for review") : actionTitle[action]}
         </button>
       </div>
     </form>

@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/assistant/conversations")
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
 public class AssistantController {
     private final AssistantService assistant;
     public AssistantController(AssistantService assistant) { this.assistant = assistant; }
@@ -41,5 +41,10 @@ public class AssistantController {
     }
 
     public record Title(@NotBlank @Size(max=100) String title) {}
-    public record Question(@NotBlank @Size(max=1000) String text, UUID requestId) {}
+    public record Question(@NotBlank @Size(max=1000) String text, UUID requestId) {
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void rejectUnknown(String field, Object ignored) {
+            throw new IllegalArgumentException("Unknown assistant message field.");
+        }
+    }
 }

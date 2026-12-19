@@ -16,6 +16,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
@@ -39,12 +40,16 @@ class AuthServiceTest {
         RefreshToken storedToken = mock(RefreshToken.class);
         User inactiveUser = mock(User.class);
         Claims claims = mock(Claims.class);
+        UUID userId = UUID.randomUUID();
 
         when(refreshTokens.findByTokenHash(anyString())).thenReturn(Optional.of(storedToken));
         when(storedToken.getRevokedAt()).thenReturn(null);
         when(storedToken.getExpiresAt()).thenReturn(Instant.now().plusSeconds(60));
         when(jwtService.parse(rawToken)).thenReturn(claims);
         when(claims.get("type", String.class)).thenReturn("refresh");
+        when(claims.get("uid", String.class)).thenReturn(userId.toString());
+        when(users.findByIdForUpdate(userId)).thenReturn(Optional.of(inactiveUser));
+        when(inactiveUser.getId()).thenReturn(userId);
         when(storedToken.getUser()).thenReturn(inactiveUser);
         when(inactiveUser.isActive()).thenReturn(false);
 
@@ -52,6 +57,6 @@ class AuthServiceTest {
                 () -> authService.refresh(new RefreshRequest(rawToken)));
 
         verify(refreshTokens, never()).save(any(RefreshToken.class));
-        verify(jwtService, never()).createAccessToken(inactiveUser);
+        verify(jwtService, never()).createAccessToken(eq(inactiveUser), anyString());
     }
 }

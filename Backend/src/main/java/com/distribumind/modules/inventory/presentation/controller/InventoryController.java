@@ -11,10 +11,10 @@ public class InventoryController {private final InventoryService service;
  private final InventoryOpeningService openings;
  public InventoryController(InventoryService service,com.distribumind.modules.inventory.application.service.AdjustmentReviewService reviews,
                             InventoryOpeningService openings){this.service=service;this.reviews=reviews;this.openings=openings;}
- @GetMapping("/balances") @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','SALES_REP','FINANCE')") public List<?> balances(@RequestParam(required=false) UUID productId,@RequestParam(required=false) UUID warehouseId){
+ @GetMapping("/balances") @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','SALES_REP','FINANCE','SUPER_ADMIN')") public List<?> balances(@RequestParam(required=false) UUID productId,@RequestParam(required=false) UUID warehouseId){
   return isSalesRepOnly() ? service.salesAvailability(productId,warehouseId) : service.balances(productId,warehouseId);
  }
- @GetMapping("/movements") @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE')") public Page<StockMovementResponse> movements(@RequestParam(required=false) UUID productId,@RequestParam(required=false) UUID warehouseId,Pageable pageable){return service.movements(productId,warehouseId,pageable);}
+ @GetMapping("/movements") @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE','SUPER_ADMIN')") public Page<StockMovementResponse> movements(@RequestParam(required=false) UUID productId,@RequestParam(required=false) UUID warehouseId,Pageable pageable){return service.movements(productId,warehouseId,pageable);}
  @PostMapping("/adjustments")
  @ResponseStatus(HttpStatus.CREATED)
  @PreAuthorize("hasRole('WAREHOUSE')")

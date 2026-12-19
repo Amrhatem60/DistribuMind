@@ -1,7 +1,7 @@
 package com.distribumind.modules.auth.presentation.controller;
 
 import com.distribumind.modules.auth.application.service.AuthService;
-import com.distribumind.modules.auth.application.service.RegistrationThrottle;
+import com.distribumind.modules.auth.application.service.MockOtpMode;
 import com.distribumind.modules.auth.presentation.dto.AuthDtos.*;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,22 +15,18 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/auth")
 public class AuthController {
     private final AuthService authService;
-    private final RegistrationThrottle registrationThrottle;
+    private final MockOtpMode mockOtp;
 
-    public AuthController(AuthService authService, RegistrationThrottle registrationThrottle) {
+    public AuthController(AuthService authService, MockOtpMode mockOtp) {
         this.authService = authService;
-        this.registrationThrottle = registrationThrottle;
+        this.mockOtp = mockOtp;
     }
 
     @PostMapping("/login")
     public TokenResponse login(@Valid @RequestBody LoginRequest request) {
+        if (mockOtp.enabled()) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND);
         return authService.login(request);
-    }
-
-    @PostMapping("/register")
-    public TokenResponse register(@Valid @RequestBody RegisterRequest registration, HttpServletRequest request) {
-        registrationThrottle.check(request.getRemoteAddr());
-        return authService.register(registration);
     }
 
     @PostMapping(value="/profile-picture", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)

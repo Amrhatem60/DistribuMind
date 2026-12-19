@@ -117,6 +117,43 @@ API documentation:
 
 http://127.0.0.1:8000/docs
 
+## Local configuration preflight
+
+The local configuration file is `AI-Service/.env`. It is ignored by Git; create it by copying
+`AI-Service/.env.example`. The preflight never prints API keys or service tokens.
+
+Windows CMD:
+
+```bat
+cd /d "D:\Dev\My-WorkSpace\University\University-Projects\DistribuMind-Priority\AI-Service"
+call .\preflight_ai_config.cmd
+```
+
+To test a specific configuration file:
+
+```bat
+call .\preflight_ai_config.cmd --env-file "D:\path\to\test\.env"
+```
+
+In mock mode:
+
+- `AI_MOCK_MODE=true`
+- Anthropic key and model may be empty.
+- Mock explanations are used for offline academic demonstrations.
+- In development/test mock mode, `AI_SERVICE_TOKEN` may be empty. The isolated Assistant verification configures a token in both services.
+
+In real Anthropic mode:
+
+1. Keep the AI service stopped until the configuration is ready.
+2. Set `AI_MOCK_MODE=false` in `AI-Service/.env`.
+3. Set `ANTHROPIC_API_KEY` to an authorized Anthropic key.
+4. Set `ANTHROPIC_MODEL` to an account-available model ID.
+5. Set `AI_SERVICE_TOKEN` to a random value. Load the same value into the Java process environment along with `AI_SERVICE_BASE_URL` pointing to the Python listener.
+6. Run `call .\preflight_ai_config.cmd`.
+7. Start the AI service and call `http://127.0.0.1:8000/ready`.
+
+Do not enable real mode or call the provider endpoint without an authorized key and an approved provider test.
+
 ## Environment Variables
 
 The service supports:

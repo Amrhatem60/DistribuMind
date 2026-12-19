@@ -241,6 +241,12 @@ public class CatalogService {
             String query,
             Pageable pageable
     ) {
+        return getProducts(query, false, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProductResponse> getProducts(String query, boolean activeOnly, Pageable pageable) {
+        if (activeOnly) return products.findActiveProducts(query == null ? "" : query.trim(), pageable).map(this::toProduct);
 
         String normalizedQuery =
                 query == null ? null : query.trim();

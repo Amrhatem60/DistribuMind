@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { apiRequest, listAllPages } from '../../services/api'
-import { WorkspaceToast } from '../../components/WorkspacePrimitives'
+import { StatStrip, WorkflowBadge, WorkspaceToast } from '../../components/WorkspacePrimitives'
+import { useI18n } from '../../i18n/LocaleProvider'
+import { InvoicePreview } from './invoice/InvoicePreview'
+import './invoice/invoicePrint.css'
 
-const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EGP' })
+function collectionStatus(invoice){return invoice.effectiveStatus??invoice.status}
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date())
 const titles = { draft: 'New invoice', issue: 'Issue invoice', void: 'Void draft', payment: 'Record payment', view: 'Details',
   allocate: 'Apply payment funds', credit: 'Apply customer credit', correction: 'Invoice corrections' }
 
 export function BillingPage({ mode }) {
+  const {t,money,date,number,status,error:localError}=useI18n('operations')
   const payments = mode === 'payments'
   const roles = useOutletContext()?.roles || []
   const finance = roles.includes('FINANCE')
-  const canRead = finance || roles.includes('MANAGER') || (!payments && roles.includes('SALES_REP'))
+  const canRead = finance || roles.includes('MANAGER') || roles.includes('SUPER_ADMIN') || (!payments && roles.includes('SALES_REP'))
   const [customers, setCustomers] = useState([])
   const [rows, setRows] = useState(null)
   const [selection, setSelection] = useState(null)
@@ -65,49 +69,49 @@ export function BillingPage({ mode }) {
 
   return <div className="page-enter">
     <div className="page-heading">
-      <div><h1>{payments ? 'Payments' : 'Invoices'}</h1>
-        <p>{payments ? 'Record verified receipts and track unapplied funds.' : 'Bill delivered shipments and reconcile outstanding balances.'}</p></div>
+      <div><h1>{payments ? t("Payments") : t("Invoices")}</h1>
+        <p>{payments ? t("Record verified receipts and track unapplied funds.") : t("Bill delivered shipments and reconcile outstanding balances.")}</p></div>
       {finance && <div className="toolbar-actions">
-        {!payments && <button className="secondary-button" onClick={() => open('credit')}>{titles.credit}</button>}
+        {!payments && <button className="secondary-button" onClick={() => open('credit')}>{t(titles.credit)}</button>}
         <button className="primary-button" onClick={() => open(payments ? 'payment' : 'draft')}>
-          {payments ? titles.payment : titles.draft}</button>
+          {t(payments ? titles.payment : titles.draft)}</button>
       </div>}
     </div>
-    {canRead ? <section className="panel module-panel">
-      {error && <p role="alert" className="module-error">{error}</p>}
+    {canRead ? <>{rows&&!payments&&<StatStrip items={[[t('Invoices on this page'),rows.length],[t('Overdue on this page'),rows.filter(row=>row.overdue).length],[t('Outstanding invoices on this page'),rows.filter(row=>Number(row.outstanding)>0).length]]}/>}<section className="panel module-panel">
+      {error && <p role="alert" className="module-error">{localError(error)}</p>}
       <WorkspaceToast message={notice} onDismiss={()=>setNotice('')}/>
       <div className="table-scroll"><table className="data-table">
         <thead><tr>{(payments ? ['Payment', 'Customer', 'Payment date', 'Amount', 'Unapplied', 'Method', 'Actions']
           : ['Invoice', 'Customer', 'Due date', 'Total', 'Outstanding', 'Status', 'Actions']).map(label =>
-          <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <th scope="col" key={label}>{t(label)}</th>)}</tr></thead>
         <tbody>{rows?.length ? rows.map(row => <tr key={row.id}>
           <td>{row.number}</td><td>{customers.find(customer => customer.id === row.customerId)?.name || row.customerId}</td>
-          <td>{payments ? row.paymentDate : row.status === 'DRAFT' ? '—' : row.dueDate}</td>
-          <td>{currency.format(payments ? row.amount : row.total)}</td>
-          {payments ? <><td>{currency.format(row.unallocated)}</td><td>{row.method}</td></> : <>
-            <td>{row.status === 'DRAFT' ? '—' : currency.format(row.outstanding)}</td>
-            <td>{row.overdue ? 'OVERDUE' : row.status.replaceAll('_', ' ')}</td>
+          <td>{payments ? date(row.paymentDate) : row.status === 'DRAFT' ? '—' : date(row.dueDate)}</td>
+          <td>{money(payments ? row.amount : row.total)}</td>
+          {payments ? <><td>{money(row.unallocated)}</td><td>{status(row.method)}</td></> : <>
+            <td>{row.status === 'DRAFT' ? '—' : money(row.outstanding)}</td>
+            <td><WorkflowBadge value={collectionStatus(row)}/></td>
           </>}
           <td><div className="toolbar-actions">
-            <button className="secondary-button small-button" onClick={() => open('view', row)} disabled={opening}>View</button>
+            <button className="secondary-button small-button" onClick={() => open('view', row)} disabled={opening}>{t("View")}</button>
             {!payments && finance && row.status === 'DRAFT' &&
-              <button className="secondary-button small-button" onClick={() => open('issue', row)}>Issue</button>}
+              <button className="secondary-button small-button" onClick={() => open('issue', row)}>{t("Issue")}</button>}
             {!payments && finance && row.status === 'DRAFT' &&
-              <button className="secondary-button small-button" onClick={() => open('void', row)}>Void draft</button>}
+              <button className="secondary-button small-button" onClick={() => open('void', row)}>{t("Void draft")}</button>}
             {!payments && finance && !['DRAFT', 'VOID'].includes(row.status) &&
-              <button className="secondary-button small-button" onClick={() => open('correction', row)} disabled={opening}>Corrections</button>}
+              <button className="secondary-button small-button" onClick={() => open('correction', row)} disabled={opening}>{t("Corrections")}</button>}
             {payments && finance && Number(row.available) > 0 &&
-              <button className="secondary-button small-button" onClick={() => open('allocate', row)}>Apply funds</button>}
+              <button className="secondary-button small-button" onClick={() => open('allocate', row)}>{t("Apply funds")}</button>}
           </div></td>
         </tr>) : <tr><td colSpan={7} className="empty-cell">
-          {error ? 'Unable to load records.' : rows ? 'No records found.' : 'Loading records…'}
+          {error ? t("Unable to load records.") : rows ? t("No records found.") : t("Loading records…")}
         </td></tr>}</tbody>
       </table></div>
-      <div className="table-footer"><span>Page {page + 1}</span><div>
-        <button disabled={!rows || page === 0} onClick={() => setPage(value => value - 1)}>Previous</button>
-        <button disabled={rows?.length !== 20} onClick={() => setPage(value => value + 1)}>Next</button>
+      <div className="table-footer"><span>{t('Page')} {number(page + 1)}</span><div>
+        <button disabled={!rows || page === 0} onClick={() => setPage(value => value - 1)}>{t("Previous")}</button>
+        <button disabled={rows?.length !== 20} onClick={() => setPage(value => value + 1)}>{t("Next")}</button>
       </div></div>
-    </section> : <p role="status">Your role does not have access to this module.</p>}
+    </section></> : <p role="status">{t("Your role does not have access to this module.")}</p>}
     {selection && <BillingDialog {...selection} customers={customers} payments={payments}
       onClose={() => setSelection(null)} onSaved={message => {
         setSelection(null)
@@ -119,6 +123,7 @@ export function BillingPage({ mode }) {
 }
 
 function BillingDialog({ action, row, detail, corrections, allocations, customers, payments, onClose, onSaved }) {
+  const {t,money,date,number,status,error:localError}=useI18n('operations')
   const dialog = useRef(null)
   const idempotencyKey = useRef(null)
   const [orders, setOrders] = useState(null)
@@ -128,7 +133,9 @@ function BillingDialog({ action, row, detail, corrections, allocations, customer
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [showDocument, setShowDocument] = useState(false)
   const viewing = action === 'view'
+  const canPreview = viewing && !payments && row.status !== 'DRAFT'
 
   useEffect(() => {
     const element = dialog.current
@@ -241,95 +248,102 @@ function BillingDialog({ action, row, detail, corrections, allocations, customer
     finally { setSaving(false) }
   }
 
-  return <dialog ref={dialog} className="modal procurement-dialog" aria-labelledby="billing-title"
+  return <dialog ref={dialog} className={`modal procurement-dialog${showDocument ? ' invoice-document-dialog' : ''}`} aria-labelledby="billing-title"
     onCancel={event => { event.preventDefault(); if (!saving) onClose() }}>
     <form onSubmit={submit}>
-      <div className="modal-head"><h2 id="billing-title">{titles[action]}{row && ` · ${row.number}`}</h2></div>
+      <div className="modal-head"><h2 id="billing-title">{t(titles[action])}{row && ` · ${row.number}`}</h2></div>
       {action === 'draft' && <div className="modal-fields">
-        <label>Sales order<select value={selected} onChange={event => choose(event.target.value)} required disabled={!orders?.length}>
-          <option value="">{orders ? 'Select…' : 'Loading sales orders…'}</option>
+        <label>{t("Sales order")}<select value={selected} onChange={event => choose(event.target.value)} required disabled={!orders?.length}>
+          <option value="">{orders ? t("Select…") : t("Loading sales orders…")}</option>
           {orders?.map(order => <option key={order.id} value={order.id}>{order.orderNumber}</option>)}
         </select></label>
       </div>}
       {action === 'payment' && <div className="modal-fields">
-        <label>Customer<select value={selected} onChange={event => choose(event.target.value)} required>
-          <option value="">Select…</option>
+        <label>{t("Customer")}<select value={selected} onChange={event => choose(event.target.value)} required>
+          <option value="">{t("Select…")}</option>
           {customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
         </select></label>
-        <label>Payment date<input name="paymentDate" type="date" defaultValue={today()} required /></label>
-        <label>Payment amount (EGP)<input name="amount" type="number" min="0.01" step="0.01" required /></label>
-        <label>Method<select name="method"><option value="CASH">Cash</option><option value="TRANSFER">Transfer</option><option value="CHEQUE">Cheque</option></select></label>
-        <label>Reference<input name="reference" maxLength={100} /></label>
+        <label>{t("Payment date")}<input name="paymentDate" type="date" defaultValue={today()} required /></label>
+        <label>{t("Payment amount (EGP)")}<input name="amount" type="number" min="0.01" step="0.01" required /></label>
+        <label>{t("Method")}<select name="method"><option value="CASH">{t("Cash")}</option><option value="TRANSFER">{t("Transfer")}</option><option value="CHEQUE">{t("Cheque")}</option></select></label>
+        <label>{t("Reference")}<input name="reference" maxLength={100} /></label>
       </div>}
-      {loading && <p className="procurement-note" role="status">Loading records…</p>}
+      {loading && <p className="procurement-note" role="status">{t("Loading records…")}</p>}
       {selected && !loading && !related.length && !error && <p className="procurement-note">
-        {action === 'draft' ? 'This order has no delivered shipments.' : 'This customer has no outstanding invoices.'}</p>}
+        {action === 'draft' ? t("This order has no delivered shipments.") : t("This customer has no outstanding invoices.")}</p>}
       {action === 'draft' && <ul className="procurement-items">{related.filter(record => record.status === 'POSTED').map(fulfilment =>
         <li key={fulfilment.id}><label><input type="checkbox" name="fulfilments" value={fulfilment.id} /> {fulfilment.number}</label></li>)}</ul>}
       {action === 'payment' && <fieldset className="procurement-line modal-fields">
-        <legend>Optional allocations</legend>
-        {related.map(invoice => <label key={invoice.id}>{invoice.number} · {currency.format(invoice.outstanding)} available
-          <input type="number" min="0.01" max={invoice.outstanding} step="0.01" name={`allocation-${invoice.id}`} /></label>)}
+        <legend>{t("Optional allocations")}</legend>
+        {related.map(invoice => <label key={invoice.id}>{invoice.number} · {money(invoice.outstanding)}{" "+t("available")+" "}<input type="number" min="0.01" max={invoice.outstanding} step="0.01" name={`allocation-${invoice.id}`} /></label>)}
       </fieldset>}
       {action === 'credit' && <div className="modal-fields">
-        <label>Customer<select value={selected} onChange={event => choose(event.target.value)} required>
-          <option value="">Select customer</option>
+        <label>{t("Customer")}<select value={selected} onChange={event => choose(event.target.value)} required>
+          <option value="">{t("Select customer")}</option>
           {customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
         </select></label>
-        <label>Available credit<select name="creditId" required>
-          <option value="">Select customer credit</option>
+        <label>{t("Available credit")}<select name="creditId" required>
+          <option value="">{t("Select customer credit")}</option>
           {credits.filter(credit => Number(credit.remaining) > 0).map(credit =>
-            <option key={credit.id} value={credit.id}>{credit.number} · {currency.format(credit.remaining)}</option>)}
+            <option key={credit.id} value={credit.id}>{credit.number} · {money(credit.remaining)}</option>)}
         </select></label>
         {credits.some(credit => Number(credit.remaining) > 0) &&
-          <p className="procurement-note">Remaining credit can settle an invoice. Cash refunds require separate authorization.</p>}
+          <p className="procurement-note">{t("Remaining credit can settle an invoice. Cash refunds require separate authorization.")}</p>}
       </div>}
       {['allocate', 'credit'].includes(action) && <div className="modal-fields">
-        {action === 'allocate' && <p className="procurement-note">{currency.format(row.available)} available to apply</p>}
-        <label>Open invoice<select name="invoiceId" required>
-          <option value="">Select invoice</option>
-          {related.map(invoice => <option key={invoice.id} value={invoice.id}>{invoice.number} · {currency.format(invoice.outstanding)}</option>)}
+        {action === 'allocate' && <p className="procurement-note">{money(row.available)}{" "+t("available to apply")}</p>}
+        <label>{t("Open invoice")}<select name="invoiceId" required>
+          <option value="">{t("Select invoice")}</option>
+          {related.map(invoice => <option key={invoice.id} value={invoice.id}>{invoice.number} · {money(invoice.outstanding)}</option>)}
         </select></label>
-        <label>Amount (EGP)<input name="amount" type="number" min="0.01" step="0.01" required /></label>
+        <label>{t("Amount (EGP)")}<input name="amount" type="number" min="0.01" step="0.01" required /></label>
       </div>}
       {action === 'correction' && <>
         <ul className="procurement-items">{corrections.map(correction => <li key={correction.id}>
           <strong>{correction.reason}</strong>
-          {correction.applied ? <span>Applied</span> : <button type="button" className="secondary-button" disabled={saving}
-            onClick={() => approveCorrection(correction.id)}>Approve and apply</button>}
+          {correction.applied ? <span>{t("Applied")}</span> : <button type="button" className="secondary-button" disabled={saving}
+            onClick={() => approveCorrection(correction.id)}>{t("Approve and apply")}</button>}
         </li>)}</ul>
         <div className="modal-fields">
-          <label>Correction<select name="allocationId" required defaultValue="">
-            <option value="" disabled>Select correction</option>
-            {!row.allocated && !row.approvedCredits && <option value="void">Void the unpaid invoice</option>}
+          <label>{t("Correction")}<select name="allocationId" required defaultValue="">
+            <option value="" disabled>{t("Select correction")}</option>
+            {!row.allocated && !row.approvedCredits && <option value="void">{t("Void the unpaid invoice")}</option>}
             {allocations.map(entry =>
-              <option key={entry.id} value={entry.id}>Reverse {entry.paymentNumber} · {currency.format(entry.amount)}</option>)}
+              <option key={entry.id} value={entry.id}>{t("Reverse")+" "}{entry.paymentNumber} · {money(entry.amount)}</option>)}
           </select></label>
-          <label>Reason<input name="reason" maxLength={1000} required /></label>
+          <label>{t("Reason")}<input name="reason" maxLength={1000} required /></label>
         </div>
       </>}
-      {action === 'void' && <div className="modal-fields"><label>Reason<input name="reason" maxLength={1000} required /></label></div>}
-      {action === 'issue' && <p className="procurement-note">Issue an invoice for {currency.format(row.total)}?</p>}
+      {action === 'void' && <div className="modal-fields"><label>{t("Reason")}<input name="reason" maxLength={1000} required /></label></div>}
+      {viewing&&!showDocument&&!payments&&detail?.invoice&&<section className="billing-reconciliation" aria-label={t('Invoice settlement summary')}>
+        <h3>{t('Invoice settlement summary')}</h3>
+        <StatStrip items={[[t('Original invoice total'),money(detail.invoice.total)],[t('Allocated payments'),money(detail.invoice.allocated)],[t('Applied credit notes'),money(detail.invoice.approvedCredits)],[t('Outstanding balance'),money(detail.invoice.outstanding)]]}/>
+        <p>{t('Due date')}: {date(detail.invoice.dueDate)} · <WorkflowBadge value={collectionStatus(detail.invoice)}/></p>
+        {detail.invoice.status!==collectionStatus(detail.invoice)&&<p className="procurement-note">{t('Stored workflow status')}: {status(detail.invoice.status)} · {t('Collection status uses current balances and the Cairo business date.')}</p>}
+      </section>}
+      {action === 'issue' && <p className="procurement-note">{t("Issue an invoice for")+" "}{money(row.total)}?</p>}
       {viewing && payments && <p className="procurement-note">
-        {currency.format(detail.unallocated)} unapplied · {currency.format(detail.available)} available after order commitments
-      </p>}
-      {viewing && <ul className="procurement-items">{payments ? detail.allocations.map(allocation =>
-        <li key={allocation.invoiceId}><span>{allocation.invoiceId} · {currency.format(allocation.amount)}</span></li>) : detail.items.map((item, index) =>
-        <li key={item.fulfilmentItemId || index}><strong>{item.quantity} × {currency.format(item.unitPrice)}</strong>
-          <span>Discount {currency.format(item.discount)} · Net {currency.format(item.total)}</span></li>)}</ul>}
-      {viewing&&!payments&&detail.paymentHistory?.length>0&&<section aria-label="Recent payment allocations">
-        <h3>Recent payment allocations</h3>
+        {money(detail.unallocated)}{" "+t("unapplied ·")+" "}{money(detail.available)}{" "+t("available after order commitments")+" "}</p>}
+      {canPreview && <button type="button" className="secondary-button" aria-expanded={showDocument}
+        onClick={() => setShowDocument(value => !value)}>{showDocument ? t("Back to invoice details") : t("Preview printable invoice")}</button>}
+      {showDocument && <InvoicePreview invoiceId={row.id} />}
+      {viewing && !showDocument && <ul className="procurement-items">{payments ? detail.allocations.map(allocation =>
+        <li key={allocation.invoiceId}><span>{allocation.invoiceId} · {money(allocation.amount)}</span></li>) : detail.items.map((item, index) =>
+        <li key={item.fulfilmentItemId || index}><strong>{number(item.quantity)} × {money(item.unitPrice)}</strong>
+          <span>{t("Discount")+" "}{money(item.discount)}{" "+t("· Net")+" "}{money(item.total)}</span></li>)}</ul>}
+      {viewing&&!showDocument&&!payments&&detail.paymentHistory?.length>0&&<section aria-label={t("Recent payment allocations")}>
+        <h3>{t("Recent payment allocations")}</h3>
         <ol className="procurement-items">{detail.paymentHistory.map(entry=><li key={entry.id}>
-          <strong>{entry.number}</strong><time dateTime={entry.date}>{entry.date}</time>
-          <span>{currency.format(entry.allocatedAmount)}</span>
+          <strong>{entry.number}</strong><time dateTime={entry.date}>{date(entry.date)}</time>
+          <span>{money(entry.allocatedAmount)}</span>
         </li>)}</ol>
       </section>}
-      {error && <p role="alert" className="error-text">{error}</p>}
+      {error && <p role="alert" className="error-text">{localError(error)}</p>}
       <div className="modal-actions">
-        <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Close</button>
+        <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>{t("Close")}</button>
         {!viewing && <button className="primary-button" disabled={saving || loading ||
           (['draft', 'allocate', 'credit'].includes(action) && !related.length)}>
-          {saving ? 'Saving…' : action === 'draft' ? 'Save draft' : titles[action]}</button>}
+          {saving ? t("Saving…") : action === 'draft' ? t("Save draft") : titles[action]}</button>}
       </div>
     </form>
   </dialog>

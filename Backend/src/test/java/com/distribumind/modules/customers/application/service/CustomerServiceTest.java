@@ -45,12 +45,12 @@ class CustomerServiceTest {
         UUID salesRepId = UUID.randomUUID();
         CustomerService service = salesRepService(salesRepId);
         PageRequest pageable = PageRequest.of(0, 20);
-        when(customers.findAssignedToSalesRep(salesRepId, "acme", pageable))
+        when(customers.findVisible(salesRepId, "acme", true, false, pageable))
                 .thenReturn(Page.empty(pageable));
 
         service.list(" acme ", pageable);
 
-        verify(customers).findAssignedToSalesRep(salesRepId, "acme", pageable);
+        verify(customers).findVisible(salesRepId, "acme", true, false, pageable);
         verify(customers, never()).findAll(any(PageRequest.class));
     }
 

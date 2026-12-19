@@ -5,6 +5,9 @@ import com.distribumind.modules.planning.domain.model.Scenario;
 import com.distribumind.modules.planning.infrastructure.persistence.repository.ScenarioRepository;
 import com.distribumind.modules.planning.infrastructure.persistence.repository.ScenarioResultRepository;
 import com.distribumind.modules.planning.presentation.dto.ScenarioDtos.*;
+import com.distribumind.modules.planning.presentation.dto.SimulationDtos;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.distribumind.shared.exception.ConflictException;
 import com.distribumind.shared.exception.NotFoundException;
 import com.distribumind.shared.integration.AiServiceClient;
@@ -27,6 +30,7 @@ import java.util.UUID;
 @Service
 @Transactional
 public class ScenarioService {
+    public static final String SIMULATION = "BUSINESS_SIMULATION_V2";
     private final ScenarioRepository scenarios;
     private final CurrentUserFacade currentUser;
     private final ScenarioCalculator calculator;
@@ -59,7 +63,8 @@ public class ScenarioService {
 
     @Transactional(readOnly = true)
     public List<ScenarioSummary> list() {
-        return scenarios.findAll(PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt"))).stream()
+        return scenarios.findByCreatedBy(owner(), PageRequest.of(0, 100,
+                        Sort.by(Sort.Direction.DESC, "createdAt", "id"))).stream()
                 .map(scenario -> new ScenarioSummary(scenario.getId(), scenario.getName(), scenario.getScenarioType(),
                         scenario.getStatus(), scenario.getSnapshotAt())).toList();
     }
@@ -76,8 +81,15 @@ public class ScenarioService {
                 .map(this::response);
     }
 
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('MANAGER')")
+    @Transactional(readOnly = true)
+    public List<ScenarioResponse> recentCalculatedForCurrentUser() {
+        return scenarios.findByCreatedByAndFormulaVersionIsNotNullOrderBySnapshotAtDescIdAsc(owner(),PageRequest.of(0,3))
+                .stream().map(this::response).toList();
+    }
+
     public ScenarioResponse run(UUID id) {
-        Scenario scenario = scenarios.lock(id).orElseThrow(() -> new NotFoundException("Scenario not found"));
+        Scenario scenario = lock(id);
         if (scenario.getFormulaVersion() != null) return response(scenario);
         var type = ScenarioCalculator.type(scenario.getScenarioType());
         if (scenario.getBaselinePeriod() == null) throw new ConflictException("Create a draft with an explicit baseline period");
@@ -92,6 +104,9 @@ public class ScenarioService {
     @Transactional(propagation = Propagation.NEVER)
     public ScenarioResponse explain(UUID id, ScenarioExplainRequest request) {
         ScenarioResponse saved = transactions.execute(status -> response(find(id)));
+        if (SIMULATION.equals(saved.scenarioType())) {
+            throw new ConflictException("Open the saved comparison for its calculation explanations.");
+        }
         if (saved.formulaVersion() == null || saved.metrics().isEmpty()) {
             throw new ConflictException("Calculate and save scenario results before requesting an explanation");
         }
@@ -107,15 +122,34 @@ public class ScenarioService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                         "Scenario explanation is temporarily unavailable."));
         return transactions.execute(status -> {
-            Scenario scenario = scenarios.lock(id).orElseThrow(() -> new NotFoundException("Scenario not found"));
+            Scenario scenario = lock(id);
             scenario.setAiSummary(reply.explanation(), reply.source());
             return response(scenario);
         });
     }
 
     private Scenario find(UUID id) {
-        return scenarios.findById(id)
+        return scenarios.findByIdAndCreatedBy(id, owner())
                 .orElseThrow(() -> new NotFoundException("Scenario not found"));
+    }
+
+    private UUID owner() {
+        return currentUser.currentUserId().orElseThrow(() -> new NotFoundException("Scenario not found"));
+    }
+
+    private Scenario lock(UUID id) {
+        return scenarios.lock(id, owner()).orElseThrow(() -> new NotFoundException("Scenario not found"));
+    }
+
+    public ScenarioResponse saveSimulation(String name, SimulationDtos.Request request, SimulationDtos.Result result,
+                                           ObjectMapper json) {
+        var origin = request.origin();
+        String period = origin.from() != null && origin.to() != null ? origin.from() + "/" + origin.to() : null;
+        var scenario = scenarios.save(new Scenario(name, SIMULATION, period,
+                json.convertValue(request, new TypeReference<Map<String, Object>>() {}), owner()));
+        scenario.recordCalculation("2.0.0", json.convertValue(result, new TypeReference<Map<String, Object>>() {}),
+                result.formulas(), result.warnings());
+        return response(scenario);
     }
 
     private ScenarioResponse response(Scenario scenario) {

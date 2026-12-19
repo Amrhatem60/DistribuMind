@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/returns")
-@PreAuthorize("hasAnyRole('MANAGER','FINANCE','WAREHOUSE','SALES_REP')")
+@PreAuthorize("hasAnyRole('MANAGER','FINANCE','WAREHOUSE','SALES_REP','SUPER_ADMIN')")
 public class ReturnController {
     private final ReturnService service;
 
@@ -61,6 +61,6 @@ public class ReturnController {
 
     private boolean scoped(Authentication auth) {
         return auth.getAuthorities().stream().noneMatch(authority ->
-                Set.of("ROLE_MANAGER", "ROLE_FINANCE", "ROLE_WAREHOUSE").contains(authority.getAuthority()));
+                Set.of("ROLE_MANAGER", "ROLE_FINANCE", "ROLE_WAREHOUSE", "ROLE_SUPER_ADMIN").contains(authority.getAuthority()));
     }
 }

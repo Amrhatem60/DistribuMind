@@ -1,0 +1,14 @@
+.decision-replenishment { padding:.65rem 0;min-width:0; }
+.procurement-line > .decision-replenishment { grid-column:1/-1;width:100%;min-width:0; }
+.procurement-dialog .decision-context-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr)); }
+.procurement-dialog .decision-context-fields select { max-width:100%; }
+.decision-replenishment-body { margin-top:.5rem;padding:.65rem;border:1px solid #cfdae6;border-radius:.45rem;background:#f5f8fb;min-width:0; }
+.decision-replenishment-body p { font-size:.82rem;color:#315d87; }
+.decision-context-fields,.decision-context-metrics { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.55rem;align-items:end; }
+.decision-context-fields label { display:grid;gap:.25rem;font-size:.8rem;font-weight:600; }
+.decision-context-fields :is(input,select) { min-width:0;width:100%; }
+.decision-context-metrics div { border-top:1px solid #d1dce8;padding:.4rem; }
+.decision-context-metrics dt { color:#45617c;font-size:.75rem; }
+.decision-context-metrics dd { margin:.2rem 0;font-weight:700; }
+.decision-context-links { display:flex;gap:1rem;flex-wrap:wrap;margin:.5rem 0; }
+.decision-evidence { padding:.4rem;background:#fff4dc; }

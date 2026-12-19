@@ -33,6 +33,6 @@ public class WarehouseController {
     @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse status(@PathVariable UUID id, @RequestParam boolean active) { return service.setActive(id, active); }
     @GetMapping("/{id}/stock")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','WAREHOUSE','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','WAREHOUSE','FINANCE','SUPER_ADMIN')")
     public List<WarehouseStockResponse> stock(@PathVariable UUID id) { return service.getStock(id); }
 }

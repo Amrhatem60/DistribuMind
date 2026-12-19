@@ -6,6 +6,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = BASE_DIR / ".env"
 
+def configured_value(value: str | SecretStr | None) -> bool:
+    if isinstance(value, SecretStr):
+        value = value.get_secret_value()
+    normalized = value.strip().lower() if value else ""
+    return bool(normalized) and not any(marker in normalized for marker in (
+        "replace-with", "placeholder", "your_authorized_api_key", "your_account_model_id",
+    ))
+
 
 class Settings(BaseSettings):
     

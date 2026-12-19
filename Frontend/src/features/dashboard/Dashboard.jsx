@@ -1,62 +1,334 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Boxes, Building2, ClipboardList, Package, RefreshCw, Truck, Users, AlertTriangle } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useOutletContext } from 'react-router-dom'
+import { ArrowUpRight, RefreshCw, Sparkles } from 'lucide-react'
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { canOpen } from '../../app/Shell'
 import { apiRequest } from '../../services/api'
-import { observeDashboardRequest } from './dashboardRequests'
-import { ResponseSource } from '../../components/WorkspacePrimitives'
-const AnalyticsCharts = lazy(() => import('./AnalyticsCharts'))
+import { today, Trend, Table, useReportFormat } from '../intelligence/reportUi'
+import '../intelligence/intelligence.css'
+import { fillReportingDates, observeDashboardRequest } from './dashboardRequests'
+import './managementDashboard.css'
 
-function localDate(date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`}
-function Metric({label,value,Icon,tone}){return <div className="kpi-card"><div className="kpi-top"><span>{label}</span><div className={`kpi-icon ${tone}`}><Icon size={19}/></div></div><div className="kpi-value">{value??'—'}</div><div className="kpi-foot"><span>Current server data</span></div></div>}
+const endpoint = '/analytics/management'
+const allowed = ['MANAGER','SUPER_ADMIN','ADMIN','FINANCE','PURCHASING','SALES_REP','WAREHOUSE']
+const parameters = values => new URLSearchParams(Object.entries(values).filter(([, value]) => value)).toString()
 
-export default function Dashboard(){
- const [period,setPeriod]=useState(()=>{const to=new Date(),from=new Date(to.getFullYear(),to.getMonth(),1);return {from:localDate(from),to:localDate(to)}})
- const [revision,setRevision]=useState(0)
- const navigate=useNavigate()
- const valid = period.from && period.to && period.from <= period.to &&
-   (Date.parse(period.to) - Date.parse(period.from)) / 86400000 <= 366
- return <div className="page-enter">
-  <div className="page-heading"><div><div className="eyebrow">LIVE OPERATIONAL OVERVIEW</div><h1>Business dashboard</h1><p>Review operational activity and issued sales.</p></div><div className="heading-actions"><button className="secondary-button" onClick={()=>setRevision(value=>value+1)} disabled={!valid}><RefreshCw size={16}/> Refresh</button><button className="primary-button" onClick={()=>navigate('/purchase-orders')}><ClipboardList size={16}/> Purchase orders <ArrowRight size={15}/></button></div></div>
-  <div className="dashboard-period panel"><label>From<input type="date" value={period.from} onChange={event=>setPeriod(value=>({...value,from:event.target.value}))}/></label><label>To<input type="date" value={period.to} onChange={event=>setPeriod(value=>({...value,to:event.target.value}))}/></label><span>Period activity uses transaction dates. Current counts show the latest state.</span></div>
-  {valid ? <DashboardReport key={`${period.from}/${period.to}/${revision}`} period={period} /> :
-    <p className="workspace-error" role="alert">Select an ordered date range of up to 367 calendar days.</p>}
- </div>
+function destination(path, data, view) {
+  if (path === '/analytics/intelligence') return path + '?' + parameters({
+    from: data.from, to: data.to, warehouse: data.selectedSite?.id, view,
+  })
+  if (path === '/inventory/stock-health') return path + '?' + parameters({ attentionOnly:'true', warehouseId:data.selectedSite?.id })
+  if (path === '/purchase-orders') return path + '?openOnly=true'
+  return path
 }
 
-function DashboardReport({period}){
- const query=new URLSearchParams(period).toString()
- const [overview,setOverview]=useState({status:'loading'})
- const [charts,setCharts]=useState({status:'loading'})
- const [summary,setSummary]=useState({status:'idle'})
- const cancelSummary=useRef(null)
- const navigate=useNavigate()
- useEffect(()=>{
-  const stopOverview=observeDashboardRequest(signal=>apiRequest(`/analytics/dashboard?${query}`,{signal}),setOverview)
-  const stopCharts=observeDashboardRequest(signal=>apiRequest(`/analytics/workspace?${query}`,{signal}),setCharts)
-  return()=>{stopOverview();stopCharts();cancelSummary.current?.()}
- },[query])
- const data=overview.data
- const metrics=data?[
-  {label:'Active products',value:data.activeProducts,Icon:Package,tone:'blue'},
-  {label:'Active customers',value:data.activeCustomers,Icon:Users,tone:'green'},
-  {label:'Open purchase orders',value:data.openPurchaseOrders,Icon:ClipboardList,tone:'orange'},
-  {label:'Low stock items',value:data.lowStockItems,Icon:AlertTriangle,tone:'purple'},
- ]:[]
- function explainDashboard(){
-  cancelSummary.current?.()
-  cancelSummary.current=observeDashboardRequest(signal=>apiRequest(`/analytics/dashboard/summary?${query}`,{signal}),setSummary)
- }
- return <>
- {overview.status==='failed'&&<div className="dashboard-error" role="alert"><b>Dashboard data unavailable</b><span>{overview.error}</span></div>}
- <div className="kpi-grid">{overview.status==='loading'?Array.from({length:4},(_,index)=><div className="kpi-card metric-skeleton" key={index} aria-label="Loading dashboard metric"/>):metrics.map(metric=><Metric key={metric.label} {...metric}/>)}</div>
- {data&&<div className="dashboard-grid"><section className="panel dashboard-activity"><div className="panel-heading"><div><h3>Activity in selected period</h3><p>{data.from} to {data.to}</p></div></div><div className="activity-metrics"><div><span className="summary-dot blue-dot"/><div><small>Purchase orders created</small><b>{data.purchaseOrdersInPeriod}</b></div></div><div><span className="summary-dot green-dot"/><div><small>Goods receipts recorded</small><b>{data.goodsReceiptsInPeriod}</b></div></div><div><span className="summary-dot purple-dot"/><div><small>Issued invoices</small><b>{data.issuedInvoicesInPeriod}</b></div></div><div><span className="summary-dot blue-dot"/><div><small>Invoiced sales</small><b>{new Intl.NumberFormat(undefined,{style:'currency',currency:'EGP'}).format(data.invoicedSales)}</b></div></div><div><span className="summary-dot purple-dot"/><div><small>Delivered stops</small><b>{data.deliveredStopsInPeriod}</b></div></div><div><span className="summary-dot green-dot"/><div><small>On-time delivery</small><b>{data.onTimeDeliveryPercent == null ? '—' : `${data.onTimeDeliveryPercent}%`}</b></div></div></div><button className="text-button" onClick={()=>navigate('/goods-receipts')}>View goods receipts <ArrowRight size={15}/></button></section>
- <section className="panel dashboard-limitations"><div className="panel-heading"><div><h3>Data coverage</h3><p>Metrics are shown only when their source workflows exist.</p></div></div><div className="coverage-note"><Building2 size={18}/><p>On-time delivery compares completed stop dates with the planned date.</p></div><div className="coverage-note"><Boxes size={18}/><p>Demand planning uses ISSUE_OUT stock movements as a fulfillment proxy, not confirmed sales demand.</p></div><div className="coverage-note"><Truck size={18}/><p>{data.limitation}</p></div></section></div>}
- {data&&<button className="secondary-button" onClick={explainDashboard} disabled={summary.status==='loading'}>{summary.status==='loading'?'Preparing summary…':'Explain operational KPIs'}</button>}
- {summary.status==='ready'&&<section className="panel ai-explanation" aria-live="polite"><b>Operational KPI explanation</b> <ResponseSource source={summary.data.source}/><p>{summary.data.explanation||'No explanation was returned.'}</p></section>}
- {summary.status==='failed'&&<p className="workspace-error" role="alert">{summary.error}</p>}
- <Suspense fallback={<p role="status">Loading charts…</p>}><AnalyticsCharts report={charts.data} period={period} loading={charts.status==='loading'} failed={charts.status==='failed'}/></Suspense>
- {overview.status==='empty'&&<div className="panel empty-cell">No dashboard data is available.</div>}
- </>
+function Panel({ title, id, detail, children, action }) {
+  const { t } = useReportFormat()
+  return <section className="exec-panel" id={id}>
+    <div className="exec-section-heading"><div><h2>{t(title)}</h2>{detail && <p>{t(detail)}</p>}</div>{action}</div>
+    {children}
+  </section>
 }
 
+function Drill({ to, children }) {
+  const { t } = useReportFormat()
+  return <Link className="exec-link" to={to}>{typeof children==='string'?t(children):children}<ArrowUpRight size={15} aria-hidden="true"/></Link>
+}
 
+function MetricGroup({ title, items }) {
+  const { t } = useReportFormat()
+  if (!items.length) return null
+  return <section className="exec-metric-group"><h3>{t(title)}</h3><dl>
+    {items.map(([label,value,detail]) => <div key={label}><dt>{t(label)}</dt><dd>{value}</dd>{detail && <dd>{t(detail)}</dd>}</div>)}
+  </dl></section>
+}
+
+function Overview({ data }) {
+  const { t, money, pct, count, formatTime } = useReportFormat()
+  const { sales, receivables, stock, delivery, procurement, openSalesOrders } = data
+  const period = [
+    ...(sales ? [['Net invoiced sales',money(sales.net),'Issued invoices less approved credits'],
+      ['Comparable growth',pct(sales.growth),`vs ${sales.previousFrom} to ${sales.previousTo}`],
+      ['Recorded gross contribution',money(sales.contribution),
+        sales.missingCost ? `${count(sales.missingCost)} entries lack cost evidence` : `Margin ${pct(sales.margin)}`]] : []),
+    ...(receivables?.allocated != null ? [['Allocated collections',money(receivables.allocated),'Selected receipts, allocated as of today']] : []),
+    ...(procurement?.postedReceipts != null && !sales ? [['Posted goods receipts',count(procurement.postedReceipts), 'Received in selected period']] : []),
+    ...(delivery && !sales ? [['Delivered stops',count(delivery.delivered),'By plan date in period']] : []),
+  ]
+  const current = [
+    ...(receivables ? [['Outstanding receivables',money(receivables.outstanding), `${money(receivables.overdue)} overdue`]] : []),
+    ...(stock?.knownValue != null ? [['Known stock value',money(stock.knownValue),
+      stock.missingValue ? `Partial · ${count(stock.missingValue)} balances lack valuation` : 'Positive warehouse balances have cost evidence']] : []),
+    ...(stock ? [['Stock positions to review',count((stock.health.OUT_OF_STOCK || 0) + (stock.health.LOW_STOCK || 0) +
+      (stock.health.FULLY_RESERVED || 0)), 'Out of stock, low, or fully reserved']] : []),
+    ...(openSalesOrders != null && !sales ? [['Open sales orders',count(openSalesOrders),'Confirmed or partially fulfilled']] : []),
+    ...(procurement && !sales ? [['Open purchase orders',count(procurement.openOrders),'Submitted, approved or partially received']] : []),
+  ]
+  return <section className="exec-summary" aria-labelledby="exec-summary-title">
+    <div className="exec-summary-title"><h2 id="exec-summary-title">{t('Executive overview')}</h2>
+      <p>{data.selectedSite?.name || 'All authorized records'} · refreshed {formatTime(data.generatedAt)} Cairo</p></div>
+    <div className="exec-metric-groups">
+      <MetricGroup title={`Activity · ${data.from} to ${data.to}`} items={period}/>
+      <MetricGroup title={`Current position · ${data.asOf}`} items={current}/>
+    </div>
+  </section>
+}
+
+function Attention({ items, data, roles }) {
+  const { money, qty } = useReportFormat()
+  return <ul className="exec-attention">{items.map(item => <li key={item.title}>
+    <div className="exec-attention-meta"><span className={'exec-priority '+item.priority.toLowerCase()}>{item.priority}</span>
+      {item.value != null && <strong>{item.unit === 'EGP' ? money(item.value) : `${qty(item.value)} ${item.unit}`}</strong>}</div>
+    <h3>{item.title}</h3><p>{item.reason}</p><small>{item.basis}</small>
+    {canOpen(item.destination,roles) && <Drill to={destination(item.destination,data,item.destination==='/analytics/intelligence'?'receivables':undefined)}>
+      Open records</Drill>}
+  </li>)}</ul>
+}
+
+function SalesAndReceivables({ data, roles }) {
+  const { money, qty } = useReportFormat()
+  const { sales, receivables } = data
+  if (!sales || !receivables) return null
+  const buckets = ['Current','1–30','31–60','61–90','91+'].map(label => ({ label,value:receivables.aging[label] }))
+  return <div className="exec-pair">
+    <Panel title="Sales & contribution" detail={`Net sales in the previous equal-length period · ${money(sales.previousNet)}`}
+      action={<Drill to={destination('/analytics/intelligence',data)}>Business intelligence</Drill>}>
+      <div className="exec-chart" role="img" aria-label="Net invoiced sales and recorded gross contribution by day">
+        <Trend rows={fillReportingDates(sales.trend,['net','contribution'],data.from,data.to)}
+          series={[['net','Net sales'],['contribution','Gross contribution']]}/>
+      </div>
+      <Table columns={['Leading invoiced products','Invoiced lines','Contribution']} rows={sales.products.map(({name,invoiced,contribution}, index) =>
+        [index,name,money(invoiced),money(contribution)])}/>
+      {sales.unattributedProducts && <p className="exec-note">Some credits or invoice balances lack product attribution. Product contribution appears only when supported.</p>}
+      {!!sales.customers.length && <details><summary>Customer contribution</summary>
+        <Table columns={['Customer','Recorded contribution']} rows={sales.customers.map(({name,contribution},index) => [index,name,money(contribution)])}/>
+      </details>}
+      <div className="exec-links">
+        <Drill to={destination('/analytics/intelligence',data,'profitability')}>BI profitability</Drill>
+        {canOpen('/profitability',roles) && <Drill to="/profitability">Invoice-line cost coverage</Drill>}
+        {canOpen('/invoices',roles) && <Drill to="/invoices">Invoices</Drill>}
+      </div>
+    </Panel>
+    <Panel title="Receivables & collections" detail={`Current aging as of ${data.asOf} · Cairo`}
+      action={<Drill to={destination('/analytics/intelligence',data,'receivables')}>Financial intelligence</Drill>}>
+      {receivables.outstanding > 0 ? <div className="exec-aging" role="img" aria-label="Outstanding receivables by aging bucket">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+          <BarChart data={buckets} margin={{top:10,right:12,bottom:0,left:8}}>
+            <CartesianGrid vertical={false} stroke="#e2e8f1"/><XAxis dataKey="label" tick={{fontSize:11}}/>
+            <YAxis width={64} tickFormatter={qty}/><Tooltip formatter={money}/><Bar name="Outstanding" dataKey="value" fill="#315D87" isAnimationActive={false}/>
+          </BarChart>
+        </ResponsiveContainer>
+      </div> : <p className="exec-empty">No outstanding receivables in this scope.</p>}
+      <div className="exec-aging-values">{buckets.map(bucket => <div key={bucket.label}><small>{bucket.label}</small><b>{money(bucket.value)}</b></div>)}</div>
+      {receivables.received == null ? <p className="exec-note">Receipt cohorts are available at company scope. Unapplied receipts cannot be assigned to a warehouse.</p>
+        : <MetricGroup title="Payments recorded during the period" items={[
+          ['Recorded',money(receivables.received)],['Currently allocated',money(receivables.allocated)],
+          ['Currently unapplied',money(receivables.unapplied)],
+        ]}/>}
+      {canOpen('/payments',roles) && <Drill to="/payments">Payments</Drill>}
+    </Panel>
+  </div>
+}
+
+function Operations({ data, roles }) {
+  const { count, status } = useReportFormat()
+  const { stock, procurement, delivery, openSalesOrders, salesCommitments } = data
+  return <div className="exec-pair">
+    {stock && <Panel title="Inventory position" detail="Current monitored balances by unit"
+      action={<Drill to={destination('/inventory/stock-health',data)}>Stock health</Drill>}>
+      <Table columns={['Unit','Physical','Reserved','Available']} rows={stock.quantities.map(row =>
+        [row.unit,row.unit,count(row.physical),count(row.reserved),count(row.available)])}/>
+      <p className="exec-note">Availability is physical stock less reservations. Stock held or in transit is separate from sellable availability.</p>
+      <Table columns={['Product and warehouse','Available','Status']} rows={stock.alerts.map((alert,index) => [index,
+        <>{alert.sku} · {alert.product}<small className="exec-cell-note">{alert.warehouse}</small></>,
+        `${count(alert.available)} ${alert.unit}`,status(alert.status)])} empty="No monitored stock exceptions in this scope."/>
+      {!!stock.transit?.length && <details><summary>Dispatched stock in custody</summary>
+        <Table columns={['Unit','In transit','Held within transit']} rows={stock.transit.map(row =>
+          [row.unit,row.unit,count(row.quantity),count(row.heldWithinTransit)])}/>
+        <p className="exec-note">Held quantities are part of transit custody. Transfers involving this site can also appear in another site's view.</p>
+      </details>}
+      {stock.unvaluedTransit > 0 && <p className="exec-note">{count(stock.unvaluedTransit)} legacy transfers lack line custody valuation.</p>}
+    </Panel>}
+    <Panel title="Commitments & delivery" detail="Open positions are current. Completed activity uses the selected period.">
+      <div className="exec-operating-lines">
+        {openSalesOrders != null && <div><span>Open sales orders</span><strong>{count(openSalesOrders)}</strong>
+          <Drill to="/sales-orders">Sales orders</Drill></div>}
+        {procurement && <div><span>Open purchase orders</span><strong>{count(procurement.openOrders)}</strong>
+          <Drill to={destination('/purchase-orders',data)}>Purchase orders</Drill></div>}
+        {procurement?.postedReceipts != null && <div><span>Posted receipts in period</span><strong>{count(procurement.postedReceipts)}</strong>
+          {canOpen('/goods-receipts',roles) && <Drill to="/goods-receipts">Goods receipts</Drill>}</div>}
+        {delivery && <>
+          <div><span>Pending delivery stops</span><strong>{count(delivery.pending)}</strong><Drill to="/deliveries">Delivery plans</Drill></div>
+          <div><span>Plans in period</span><strong>{count(delivery.plans)}</strong></div>
+          <div><span>Delivered stops in period</span><strong>{count(delivery.delivered)}</strong></div>
+          <div><span>Failed stops in period</span><strong>{count(delivery.failed)}</strong></div>
+        </>}
+      </div>
+      {salesCommitments && <>
+        <h3>Sales fulfilment commitments</h3>
+        <Table columns={['Unit','Ordered','Issued','Outstanding']} rows={salesCommitments.map(row =>
+          [row.unit,row.unit,count(row.ordered),count(row.fulfilled),count(row.remaining)])}
+          empty="No open sales commitments in this scope."/>
+        <p className="exec-note">Quantities are for confirmed and partially fulfilled orders. Stock issues record fulfilment; delivery stops are tracked separately.</p>
+      </>}
+      {procurement?.authority && <>
+        <h3>Authorized incoming stock</h3>
+        <Table columns={['Unit','Authorized','Posted physical','Remaining']} rows={procurement.authority.map(row =>
+          [row.unit,row.unit,count(row.authorized),count(row.physicallyReceived),count(row.remaining)])}
+          empty="No active receiving allocations in this scope."/>
+        <p className="exec-note">Remaining approved authority is capacity to receive. Confirmed posted receipts are shown separately.</p>
+      </>}
+    </Panel>
+  </div>
+}
+
+function ForecastPanel({ data, roles }) {
+  const { count, status, formatTime } = useReportFormat()
+  const [options, setOptions] = useState({ status:'idle' })
+  const [site,setSite] = useState(data.selectedSite?.id || '')
+  const [products,setProducts] = useState([])
+  const [forecast,setForecast] = useState({ status:'idle' })
+  const request = useRef(null)
+  useEffect(() => () => request.current?.(),[])
+  function discover() {
+    request.current?.()
+    request.current = observeDashboardRequest(signal => apiRequest('/inventory/forecast/options',{signal}),setOptions)
+  }
+  function clearForecast() {
+    request.current?.()
+    setForecast({status:'idle'})
+  }
+  function refresh(event) {
+    event.preventDefault()
+    request.current?.()
+    request.current = observeDashboardRequest(signal => apiRequest(endpoint+'/forecast',{
+      method:'POST', body:JSON.stringify({warehouseId:site,productIds:products}), signal,
+    }),setForecast)
+  }
+  const rows = forecast.data?.rows || []
+  const choices = (options.data?.warehouses || []).filter(warehouse => !data.selectedSite || warehouse.id === data.selectedSite.id)
+  return <Panel id="prediction" title="Demand outlook" detail="On-demand forecasts for recorded fulfilment issues · 90 days of history, 30 days ahead"
+    action={<Drill to="/demand-planning">Demand Forecasting</Drill>}>
+    {options.status === 'idle' && <button className="secondary-button" onClick={discover}>Choose forecast products</button>}
+    {options.status === 'loading' && <p role="status">Loading authorized forecast choices…</p>}
+    {options.status === 'failed' && <p role="alert">{options.error} <button className="text-button" onClick={discover}>Retry</button></p>}
+    {options.data && !choices.length && <p role="status">No authorized forecast warehouses match this selection.</p>}
+    {!!choices.length && <form className="exec-filters exec-forecast-filters" onSubmit={refresh}>
+      <label>Forecast warehouse<select value={site} required onChange={event => { clearForecast();setSite(event.target.value) }}>
+        <option value="">Choose warehouse</option>
+        {choices.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      </select></label>
+      {[0,1,2].map(index => (index === 0 || products[index-1]) && <label key={index}>Product {index+1}
+        <select value={products[index] || ''} required={index===0} onChange={event => {
+          clearForecast()
+          setProducts([...products.slice(0,index),event.target.value,...(event.target.value?products.slice(index+1):[])].filter(Boolean))
+        }}><option value="">{index===0?'Choose product':'Optional'}</option>
+          {options.data.products.filter(row => !products.includes(row.id) || products[index] === row.id).map(row =>
+            <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}
+        </select></label>)}
+      <button className="primary-button" disabled={forecast.status==='loading' || !site || !products.length}>Refresh outlook</button>
+    </form>}
+    {forecast.status === 'loading' && <p role="status">Evaluating selected product histories…</p>}
+    {forecast.status === 'failed' && <p role="alert">{forecast.error}</p>}
+    {forecast.data && <>
+      <p className="exec-note" role="status">{forecast.data.evaluated} of {forecast.data.requested} selected products returned estimates ·
+        {' '}{forecast.data.forecastFrom} to {forecast.data.forecastTo} · {formatTime(forecast.data.generatedAt)} Cairo</p>
+      <Table columns={['Product','Forecast status','Expected issues','Available','Coverage','Shortage','Replenishment','Remaining']} rows={rows.map(row =>
+        [row.productId,<Drill to={'/demand-planning?'+parameters({ productId:row.productId, warehouseId:forecast.data.warehouse.id,horizon:30 })}>{row.product}</Drill>,
+          <>{status(row.status)}<small className="exec-cell-note">{row.model || ''} {row.confidence ? '· '+status(row.confidence) : ''}</small></>,
+          row.demand == null ? 'Unavailable' : `${count(row.demand)} ${row.unit}`,
+          row.available == null ? 'Unavailable' : `${count(row.available)} ${row.unit}`,
+          row.coverage != null ? `${count(row.coverage)} days` : row.coverageAtLeast != null ? `At least ${count(row.coverageAtLeast)} days` : 'Unavailable',
+          row.shortage == null ? 'Unavailable' : `${count(row.shortage)} ${row.unit}`,
+          row.replenishment == null ? 'Unavailable' : `${count(row.replenishment)} ${row.unit}`,
+          row.remaining == null ? 'Unavailable' : `${count(row.remaining)} ${row.unit}`])}/>
+      {rows.map(row => <details key={row.productId}><summary>{row.product} · evidence limits</summary>
+        <ul>{row.limitations.map((item,index) => <li key={index}>{item}</li>)}</ul>
+      </details>)}
+      {!!forecast.data.attention.length && <Attention items={forecast.data.attention} {...{data,roles}}/>}
+    </>}
+  </Panel>
+}
+
+function Report({ data, roles }) {
+  const { money, count, status, formatDate } = useReportFormat()
+  return <>
+    <Overview data={data}/>
+    <Panel id="attention" title="Management attention" detail="Ranked from current ERP conditions">
+      {data.attention.length ? <Attention items={data.attention} {...{data,roles}}/>
+        : <p className="exec-empty">No management alerts match the current rules and scope.</p>}
+    </Panel>
+    <SalesAndReceivables {...{data,roles}}/>
+    <Operations {...{data,roles}}/>
+    {data.forecast && <ForecastPanel {...{data,roles}}/>}
+    {(data.scenarios || data.assistantQuestion) && <div className="exec-pair">
+      {data.scenarios && <Panel title="Recent scenarios" detail="Your saved hypothetical results" action={<Drill to="/what-if">What-if scenarios</Drill>}>
+        {data.scenarios.length ? data.scenarios.map(row => <div key={row.calculatedAt} className="exec-scenario">
+          <h3>{row.name}</h3><p>{status(row.model)} · {formatDate(row.calculatedAt)} Cairo</p>
+          {row.measure && <p>{row.measure} · <strong>{row.unit === 'EGP' ? money(row.alternative) : count(row.alternative)+' '+(row.unit || '')}</strong></p>}
+        </div>) : <p className="exec-empty">You have no saved scenario results.</p>}
+      </Panel>}
+      {data.assistantQuestion && <Panel title="Ask the Assistant">
+        <Link className="exec-link" to="/assistant" state={{ question:data.assistantQuestion }}><Sparkles size={17} aria-hidden="true"/>
+          {data.assistantQuestion}<ArrowUpRight size={15} aria-hidden="true"/></Link>
+        {roles.includes('MANAGER')&&<div className="exec-links">
+          <Drill to="/operations-research?type=WAREHOUSE">Decision Intelligence · inventory allocation</Drill>
+          <Drill to="/operations-research?type=EOQ">Purchasing optimization</Drill>
+          <Drill to="/operations-research?procurement=supplier">Advanced procurement planning</Drill>
+          <Drill to="/operations-research?resource=capacity">Capacity planning</Drill>
+          <Drill to="/operations-research?risk=stress">Stock and purchasing risk</Drill>
+        </div>}
+      </Panel>}
+    </div>}
+  </>
+}
+
+export default function Dashboard() {
+  const {t}=useReportFormat()
+  const user = useOutletContext()
+  const roles = user?.roles || []
+  const hasDashboard = roles.some(role => allowed.includes(role))
+  const [form,setForm] = useState(() => {
+    const to = today()
+    return {from:to.slice(0,8)+'01',to,warehouseId:''}
+  })
+  const [applied,setApplied] = useState(form)
+  const [revision,setRevision] = useState(0)
+  const [warehouses,setWarehouses] = useState([])
+  const [report,setReport] = useState({ status:'loading' })
+  const valid = form.from && form.to && form.from <= form.to && (Date.parse(form.to)-Date.parse(form.from))/86400000 <= 366
+  const query = parameters(applied)
+  const request = `${query}/${revision}/${[...roles].sort().join(',')}`
+  useEffect(() => {
+    if (!hasDashboard) return
+    return observeDashboardRequest(signal => apiRequest(`${endpoint}?${query}`,{signal}),next => {
+      if (next.data) setWarehouses(next.data.sites)
+      setReport({ ...next, request })
+    })
+  },[hasDashboard,query,request])
+  const current = report.request === request ? report : {status:'loading'}
+  if (!hasDashboard) return <p role="alert">Your role does not grant access to this dashboard.</p>
+  return <main className="exec-dashboard" aria-labelledby="dashboard-title">
+    <header className="exec-header"><div><h1 id="dashboard-title">{t('Management dashboard')}</h1>
+      <p>Performance, operating commitments and decisions that need attention.</p></div>
+      <button type="button" className="secondary-button" disabled={current.status==='loading'}
+        onClick={() => setRevision(value=>value+1)}><RefreshCw size={16} aria-hidden="true"/> Refresh</button>
+    </header>
+    <form className="exec-filters" onSubmit={event => { event.preventDefault();if(valid) setApplied({...form}) }}>
+      <label>Period from<input type="date" name="from" required value={form.from} max={form.to}
+        onChange={event=>setForm({...form,from:event.target.value})}/></label>
+      <label>Through<input type="date" name="to" required value={form.to} min={form.from}
+        onChange={event=>setForm({...form,to:event.target.value})}/></label>
+      <label>Warehouse scope<select name="warehouseId" value={form.warehouseId}
+        onChange={event=>setForm({...form,warehouseId:event.target.value})}>
+        <option value="">All authorized</option>{warehouses.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+      </select></label>
+      <button className="primary-button" disabled={!valid}>Apply filters</button>
+    </form>
+    {!valid && <p role="alert">Choose an ordered period of up to 367 days.</p>}
+    {current.status==='loading'&&<p className="exec-panel" role="status">Loading authorized dashboard metrics…</p>}
+    {current.status==='failed'&&<p className="exec-panel" role="alert">{current.error}</p>}
+    {current.status==='empty'&&<p className="exec-panel" role="status">No dashboard data is available.</p>}
+    {current.data&&<Report key={request} data={current.data} roles={roles}/>}
+  </main>
+}

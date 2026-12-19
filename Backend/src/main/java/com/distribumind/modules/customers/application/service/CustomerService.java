@@ -113,9 +113,15 @@ public class CustomerService {
 
     @Transactional(readOnly = true)
     public Page<CustomerResponse> list(String query, Pageable pageable) {
+        return list(query, false, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<CustomerResponse> list(String query, boolean activeOnly, Pageable pageable) {
         String value = query == null || query.isBlank() ? null : query.trim();
-        if (isSalesRepScoped()) {
-            return customers.findAssignedToSalesRep(currentUserId(), value, pageable)
+        boolean scoped = isSalesRepScoped();
+        if (scoped || activeOnly) {
+            return customers.findVisible(scoped ? currentUserId() : null, value, scoped, activeOnly, pageable)
                     .map(this::response);
         }
 
@@ -149,7 +155,7 @@ public class CustomerService {
                 .collect(java.util.stream.Collectors.toSet());
         boolean salesRep = authorities.contains("ROLE_SALES_REP");
         boolean hasGlobalCustomerAccess = authorities.stream().anyMatch(Set.of(
-                "ROLE_ADMIN", "ROLE_MANAGER", "ROLE_FINANCE", "ROLE_PURCHASING"
+                "ROLE_ADMIN", "ROLE_MANAGER", "ROLE_FINANCE", "ROLE_PURCHASING", "ROLE_SUPER_ADMIN"
         )::contains);
         return salesRep && !hasGlobalCustomerAccess;
     }
