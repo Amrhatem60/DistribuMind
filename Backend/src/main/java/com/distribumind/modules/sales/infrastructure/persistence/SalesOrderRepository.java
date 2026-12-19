@@ -31,15 +31,47 @@ public class SalesOrderRepository {
         return jdbc.query("SELECT * FROM sales_orders WHERE id = ?" + suffix, ORDER, id).stream().findFirst();
     }
 
+    private static final String VISIBLE = """
+            (? OR (? AND c.sales_rep_id=?) OR (? AND EXISTS (SELECT 1 FROM current_warehouse_assignments a
+                     WHERE a.user_id=? AND a.warehouse_id=o.warehouse_id)))
+            """;
+
     public List<OrderSummary> visibleOrders(UUID actor, boolean enterprise, boolean sales, boolean warehouse,
                                           int page,int size,boolean queue) {
         return jdbc.query("""
                 SELECT o.* FROM sales_orders o JOIN customers c ON c.id=o.customer_id
-                WHERE (? OR (? AND c.sales_rep_id=?) OR (? AND EXISTS (SELECT 1 FROM current_warehouse_assignments a
-                         WHERE a.user_id=? AND a.warehouse_id=o.warehouse_id)))
+                WHERE
+                """ + VISIBLE + """
                   AND (NOT ? OR o.status IN ('CONFIRMED','PARTIALLY_FULFILLED','FULFILLED','SHORT_CLOSED'))
                 ORDER BY o.created_at DESC,o.id LIMIT ? OFFSET ?
                 """,ORDER,enterprise,sales,actor,warehouse,actor,queue,size,(long)page*size);
+    }
+
+    public long openCount(UUID actor, boolean enterprise, boolean sales, boolean warehouse, UUID site) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM sales_orders o JOIN customers c ON c.id=o.customer_id WHERE
+                """ + VISIBLE + """
+                AND o.status IN ('CONFIRMED','PARTIALLY_FULFILLED')
+                AND (CAST(? AS uuid) IS NULL OR o.warehouse_id=?)
+                """, Long.class, enterprise, sales, actor, warehouse, actor, site, site);
+    }
+
+    public record Commitment(String unit, BigDecimal ordered, BigDecimal fulfilled, BigDecimal remaining) {}
+
+    public List<Commitment> openCommitments(UUID actor, boolean enterprise, boolean sales, boolean warehouse, UUID site) {
+        return jdbc.query("""
+                SELECT u.code, sum(i.quantity) AS ordered, sum(i.fulfilled_qty) AS fulfilled,
+                       sum(greatest(i.quantity-i.fulfilled_qty,0)) AS remaining
+                FROM sales_orders o JOIN customers c ON c.id=o.customer_id
+                JOIN sales_order_items i ON i.sales_order_id=o.id
+                JOIN products p ON p.id=i.product_id JOIN units u ON u.id=p.unit_id
+                WHERE
+                """ + VISIBLE + """
+                AND o.status IN ('CONFIRMED','PARTIALLY_FULFILLED')
+                AND (CAST(? AS uuid) IS NULL OR o.warehouse_id=?)
+                GROUP BY u.code ORDER BY u.code
+                """, (row,index) -> new Commitment(row.getString("code"),row.getBigDecimal("ordered"),
+                row.getBigDecimal("fulfilled"),row.getBigDecimal("remaining")),enterprise,sales,actor,warehouse,actor,site,site);
     }
 
     public List<OrderLine> items(UUID orderId) {

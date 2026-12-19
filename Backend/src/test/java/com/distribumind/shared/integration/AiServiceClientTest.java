@@ -56,4 +56,20 @@ class AiServiceClientTest {
         assertTrue(result.isEmpty());
         server.verify();
     }
+
+    @Test
+    void forecastUsesInternalBearerAndNumericalContract() {
+        var forecastClient = new AiServiceClient(restTemplate, "http://ai-service:8000/", "internal-test-token");
+        server.expect(requestTo("http://ai-service:8000/ai/forecast"))
+                .andExpect(header("Authorization", "Bearer internal-test-token"))
+                .andExpect(content().json("""
+                        {"observations":[{"date":"2026-12-01","quantity":42}],"horizon":7,"frequency":"DAILY"}
+                        """, org.springframework.test.json.JsonCompareMode.STRICT))
+                .andRespond(withSuccess("{\"methodVersion\":\"1.0\",\"status\":\"INSUFFICIENT_DATA\"}",
+                        MediaType.APPLICATION_JSON));
+        var payload = Map.of("observations", java.util.List.of(Map.of("date", "2026-12-01", "quantity", 42)),
+                "horizon", 7, "frequency", "DAILY");
+        assertEquals("INSUFFICIENT_DATA", forecastClient.forecast(payload).orElseThrow().get("status").asText());
+        server.verify();
+    }
 }

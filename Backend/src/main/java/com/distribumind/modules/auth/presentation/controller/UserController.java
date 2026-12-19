@@ -14,7 +14,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/users")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
 public class UserController {
     private final UserManagementService service;
 
@@ -49,5 +49,11 @@ public class UserController {
     public UserAdminResponse status(@PathVariable UUID id,
                                     @Valid @RequestBody SetUserStatusRequest request) {
         return service.setStatus(id, request);
+    }
+
+    @PostMapping("/{id}/revoke-sessions")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeSessions(@PathVariable UUID id) {
+        service.revokeSessions(id);
     }
 }

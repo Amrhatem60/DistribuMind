@@ -124,7 +124,7 @@ public class StockTransferService {
 
     @Transactional(readOnly = true)
     public List<TransferResponse> list() {
-        if (access.hasRole("MANAGER")) return transfers.findAll().stream().map(this::response).toList();
+        if (access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN")) return transfers.findAll().stream().map(this::response).toList();
         var result = new java.util.LinkedHashMap<UUID, StockTransfer>();
         transfers.findForActor(access.actor()).forEach(t -> result.put(t.getId(), t));
         if (access.hasRole("FINANCE")) {
@@ -537,7 +537,7 @@ public class StockTransferService {
     }
 
     private void requireRead(StockTransfer transfer) {
-        if (access.hasRole("MANAGER")) return;
+        if (access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN")) return;
         var sites = access.assignedSites();
         if (sites.contains(transfer.getSourceWarehouseId()) || sites.contains(transfer.getDestinationWarehouseId())) return;
         if (access.hasRole("FINANCE") && custody.financeTransfers(access.actor()).contains(transfer.getId())) return;

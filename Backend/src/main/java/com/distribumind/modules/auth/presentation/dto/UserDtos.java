@@ -13,9 +13,11 @@ public final class UserDtos {
     public record CreateUserRequest(
             @NotBlank @Size(max=150) String fullName,
             @NotBlank @Email @Size(max=180) String email,
-            @NotBlank @Size(min=8,max=100) String password,
+            @Size(min=8,max=64) String password,
             @NotEmpty List<@NotBlank String> roles
-    ) {}
+    ) {
+        @Override public String toString() { return "CreateUserRequest[credentials redacted]"; }
+    }
 
     public record UpdateUserRequest(
             @NotBlank @Size(max=150) String fullName,
@@ -30,6 +32,8 @@ public final class UserDtos {
             String fullName,
             String email,
             boolean active,
-            List<String> roles
+            List<String> roles,
+            boolean activationPending,
+            String phone
     ) {}
 }

@@ -43,4 +43,11 @@ public interface ProductRepository
             String sku,
             Pageable pageable
     );
+
+    @org.springframework.data.jpa.repository.Query("""
+            select p from Product p where p.status = 'ACTIVE' and
+                (locate(lower(:query),lower(p.name)) > 0 or locate(lower(:query),lower(p.sku)) > 0 or :query = '')
+            """)
+    Page<Product> findActiveProducts(@org.springframework.data.repository.query.Param("query") String query,
+                                     Pageable pageable);
 }

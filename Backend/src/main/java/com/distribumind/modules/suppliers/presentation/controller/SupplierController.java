@@ -35,7 +35,7 @@ public class SupplierController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE','SUPER_ADMIN')")
     public Page<SupplierResponse> list(@RequestParam(required = false) String q,
             @PageableDefault(size = 20, sort = "name") Pageable pageable) {
         return service.list(q, pageable);
@@ -49,7 +49,7 @@ public class SupplierController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE','SUPER_ADMIN')")
     public SupplierResponse get(@PathVariable UUID id) {
         return service.get(id);
     }

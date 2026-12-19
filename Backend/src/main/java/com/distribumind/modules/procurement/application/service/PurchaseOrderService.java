@@ -41,6 +41,14 @@ public class PurchaseOrderService {
  public PurchaseOrderResponse create(PurchaseOrderRequest r){validateDates(r.orderDate(),r.expectedDeliveryDate()); Supplier s=activeSupplier(r.supplierId()); PurchaseOrder po=new PurchaseOrder(generateNumber(),s,r.orderDate(),r.expectedDeliveryDate(),clean(r.notes())); po.preparedBy(access.actor());addItems(po,r.items()); return response(orders.saveAndFlush(po));}
  public PurchaseOrderResponse update(UUID id,PurchaseOrderRequest r){PurchaseOrder po=lock(id);ensureDraft(po);if(replacements.hasLinks(id))throw new ConflictException("Create a new draft to change linked replacement terms");validateDates(r.orderDate(),r.expectedDeliveryDate());po.update(activeSupplier(r.supplierId()),r.orderDate(),r.expectedDeliveryDate(),clean(r.notes()));po.preparedBy(access.actor());addItems(po,r.items());orders.flush();return response(po);}
  @Transactional(readOnly=true) public Page<PurchaseOrderResponse> list(Pageable pageable){return (procurementOversight() ? orders.findAll(pageable) : orders.findForWorker(access.actor(),PageRequest.of(pageable.getPageNumber(),pageable.getPageSize()))).map(this::response);}
+
+ @Transactional(readOnly=true)
+ public Page<PurchaseOrderResponse> listOpen(Pageable pageable) {
+    return orders.findOpen(procurementOversight(), access.actor(),
+            PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())).map(this::response);
+ }
+ @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE','SUPER_ADMIN')")
+ public long dashboardOpenCount(UUID site) { return orders.countOpen(procurementOversight(),access.actor(),site); }
  @Transactional(readOnly=true) public PurchaseOrderResponse get(UUID id){if (!procurementOversight() && !orders.workerCanRead(id,access.actor())) throw WarehouseAccess.missing(); return response(find(id));}
  public PurchaseOrderResponse submit(UUID id){replacements.lockForApproval(id);PurchaseOrder po=lock(id);replacements.requireReady(id,false);requireStatus(po,PurchaseOrderStatus.DRAFT,"Only draft purchase orders can be submitted");reviews.request("PO_APPROVAL",id,"PURCHASING",null,java.util.List.of(commercialTerms(po),plans.pending(id)));po.setStatus(PurchaseOrderStatus.SUBMITTED);return response(po);}
  public PurchaseOrderResponse approve(UUID id) {

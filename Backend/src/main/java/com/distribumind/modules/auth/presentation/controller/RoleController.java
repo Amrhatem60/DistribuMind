@@ -13,7 +13,7 @@ import com.distribumind.modules.auth.infrastructure.persistence.repository.RoleR
 
 @RestController
 @RequestMapping("/api/v1/roles")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
 public class RoleController {
     private final RoleRepository roles;
 

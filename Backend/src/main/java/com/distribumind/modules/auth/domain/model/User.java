@@ -25,6 +25,9 @@ public class User {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    @Column(name = "activation_pending", nullable = false)
+    private boolean activationPending;
+
     @Column(length = 40)
     private String phone;
 
@@ -60,6 +63,7 @@ public class User {
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
     public boolean isActive() { return active; }
+    public boolean isActivationPending() { return activationPending; }
     public String getPhone() { return phone; }
     public String getProfilePictureUrl() { return profilePictureUrl; }
     public Instant getCreatedAt() { return createdAt; }
@@ -68,6 +72,7 @@ public class User {
     public void setFullName(String fullName) { this.fullName = fullName; }
     public void setEmail(String email) { this.email = email; }
     public void setActive(boolean active) { this.active = active; }
+    public void setActivationPending(boolean pending) { this.activationPending = pending; }
     public void setPhone(String phone) { this.phone = phone; }
     public void setProfilePictureUrl(String profilePictureUrl) { this.profilePictureUrl = profilePictureUrl; }
     public void setRoles(Set<Role> roles) { this.roles = roles; }

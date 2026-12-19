@@ -24,7 +24,7 @@ public class VehicleController {
     public VehicleController(VehicleService service) { this.service = service; }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public List<VehicleResponse> list() { return service.list(); }
 
     @PostMapping

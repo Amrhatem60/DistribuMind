@@ -2,13 +2,13 @@ import hmac
 
 from fastapi import HTTPException, Request, status
 
-from app.config import settings
+from app.config import configured_value, settings
 
 
 def require_internal_service_token(request: Request) -> None:
     configured = settings.ai_service_token
-    if configured is None or not configured.get_secret_value().strip():
-        if settings.environment.strip().lower() in {"development", "test"}:
+    if not configured_value(configured):
+        if settings.ai_mock_mode and settings.environment.strip().lower() in {"development", "test"}:
             return
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

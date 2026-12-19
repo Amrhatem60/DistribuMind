@@ -6,6 +6,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 public class GoodsReceiptController {private final GoodsReceiptService service;public GoodsReceiptController(GoodsReceiptService service){this.service=service;}
  @PostMapping @PreAuthorize("hasRole('WAREHOUSE')") public ResponseEntity<GoodsReceiptResponse> create(@Valid @RequestBody GoodsReceiptRequest request){return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));}
  @PostMapping("/{id}/post") @PreAuthorize("hasRole('WAREHOUSE')") public GoodsReceiptResponse post(@PathVariable UUID id){return service.post(id);}
- @GetMapping @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','WAREHOUSE')") public Page<GoodsReceiptResponse> list(Pageable pageable){return service.list(pageable);}
- @GetMapping("/{id}") @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','WAREHOUSE')") public GoodsReceiptResponse get(@PathVariable UUID id){return service.get(id);}
+ @GetMapping @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','WAREHOUSE','SUPER_ADMIN')") public Page<GoodsReceiptResponse> list(Pageable pageable){return service.list(pageable);}
+ @GetMapping("/{id}") @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','WAREHOUSE','SUPER_ADMIN')") public GoodsReceiptResponse get(@PathVariable UUID id){return service.get(id);}
 }

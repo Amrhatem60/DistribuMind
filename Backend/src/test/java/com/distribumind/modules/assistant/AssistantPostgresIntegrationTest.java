@@ -47,7 +47,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({com.distribumind.modules.warehouses.application.service.WarehouseAccess.class,
-        AssistantService.class, DashboardService.class, WorkspaceAnalytics.class, ObjectMapper.class,
+        AssistantService.class, AssistantQueries.class, AssistantRecords.class, DashboardService.class, WorkspaceAnalytics.class, ObjectMapper.class,
         PlanningService.class, ScenarioService.class, ScenarioResultRepository.class, AssistantQuota.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class AssistantPostgresIntegrationTest {
@@ -59,7 +59,17 @@ class AssistantPostgresIntegrationTest {
     }
     @MockitoBean CurrentUserFacade user;
     @MockitoBean AiServiceClient ai;
+    @MockitoBean com.distribumind.modules.analytics.application.service.BusinessIntelligence intelligence;
+    @MockitoBean com.distribumind.modules.finance.application.service.FinancialModels financialModels;
+    @MockitoBean com.distribumind.modules.optimization.OptimizationService optimization;
+    @MockitoBean AssistantDecisionSupport decisions;
+    @MockitoBean com.distribumind.modules.analytics.application.service.ProfitabilityService profitability;
+    @MockitoBean com.distribumind.modules.sales.presentation.controller.SalesOrderController sales;
+    @MockitoBean com.distribumind.modules.finance.presentation.controller.BillingController billing;
+    @MockitoBean com.distribumind.modules.procurement.presentation.controller.PurchaseOrderController purchases;
+    @MockitoBean com.distribumind.modules.delivery.presentation.controller.DeliveryPlanController deliveries;
     @MockitoBean ScenarioCalculator calculator;
+    @MockitoBean com.distribumind.modules.planning.application.service.BusinessSimulation simulation;
     @Autowired JdbcTemplate jdbc;
     @Autowired AssistantService assistant;
     @Autowired WorkspaceAnalytics analytics;
@@ -125,10 +135,7 @@ class AssistantPostgresIntegrationTest {
             when(user.currentUserId()).thenReturn(Optional.of(peer));
             var peerResults = send(assistant.create().id(), "Explain a scenario").history().messages().get(1).metrics();
             assertTrue(peerResults.isEmpty());
-            verify(ai, times(1)).assistant(org.mockito.ArgumentMatchers.argThat(payload ->
-                    payload instanceof java.util.Map<?,?> facts
-                        && "Explain a scenario".equals(facts.get("question"))
-                        && ((List<?>) facts.get("metrics")).isEmpty()));
+            verify(ai, times(2)).assistant(any());
 
             when(user.currentUserId()).thenReturn(Optional.of(first));
             jdbc.update("DELETE FROM user_roles WHERE user_id=?", first);

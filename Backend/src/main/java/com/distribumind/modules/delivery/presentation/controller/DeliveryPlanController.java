@@ -16,10 +16,10 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/delivery-plans")
-@PreAuthorize("hasAnyRole('MANAGER','DELIVERY','DELIVERY_COORDINATOR','WAREHOUSE','FINANCE')")
+@PreAuthorize("hasAnyRole('MANAGER','DELIVERY','DELIVERY_COORDINATOR','WAREHOUSE','FINANCE','SUPER_ADMIN')")
 public class DeliveryPlanController {
     private static final Set<String> GENERAL_READ = Set.of(
-            "ROLE_MANAGER", "ROLE_DELIVERY_COORDINATOR", "ROLE_WAREHOUSE", "ROLE_FINANCE");
+            "ROLE_MANAGER", "ROLE_DELIVERY_COORDINATOR", "ROLE_WAREHOUSE", "ROLE_FINANCE", "ROLE_SUPER_ADMIN");
     private final DeliveryPlanService service;
 
     public DeliveryPlanController(DeliveryPlanService service) { this.service = service; }

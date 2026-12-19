@@ -104,6 +104,7 @@ public class CatalogController {
             @RequestParam(required = false)
             String q,
 
+            @RequestParam(defaultValue = "false") boolean activeOnly,
             @PageableDefault(
                     size = 20,
                     sort = "name",
@@ -111,7 +112,7 @@ public class CatalogController {
             )
             Pageable pageable
     ) {
-        return service.getProducts(q, pageable);
+        return service.getProducts(q, activeOnly, pageable);
     }
 
     @PostMapping("/products")

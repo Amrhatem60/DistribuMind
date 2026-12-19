@@ -150,8 +150,8 @@ def verify_upgrade(run, boot, candidate):
     return before
 
 
-def fixtures():
-    sql("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+def fixtures(query=sql, login=None):
+    query("CREATE EXTENSION IF NOT EXISTS pgcrypto")
     password = secrets.token_urlsafe(24)
     actors = {}
     for name, roles in {
@@ -160,14 +160,14 @@ def fixtures():
     }.items():
         actor, email = str(uuid4()), f"{name}@phase30c.test"
         grants = ",".join(f"'{role}'" for role in roles)
-        sql(f"""INSERT INTO users(id,full_name,email,password_hash)
+        query(f"""INSERT INTO users(id,full_name,email,password_hash)
             VALUES ('{actor}','C3 test {name}','{email}',crypt('{password}',gen_salt('bf')));
             INSERT INTO user_roles SELECT '{actor}',id FROM roles WHERE name IN ({grants});""")
-        session = support.http.api("POST", "/auth/login", body={"email": email, "password": password})[1]
+        session = login(email) if login else support.http.api("POST", "/auth/login", body={"email": email, "password": password})[1]
         actors[name] = (actor, session)
     site, category, unit, product, customer, prices, vehicle = [str(uuid4()) for _ in range(7)]
     primary, _ = actors["warehouse"]
-    sql(f"""BEGIN;
+    query(f"""BEGIN;
         INSERT INTO warehouses(id,code,name,address,created_at,updated_at)
             VALUES ('{site}','C3-TEST','C3 test site','Test address',now(),now());
         INSERT INTO warehouse_assignments(warehouse_id,user_id,kind,assigned_by,assignment_reason)
@@ -189,13 +189,13 @@ def fixtures():
     return actors, site, product, customer, vehicle
 
 
-def browser_workflow(run):
-    actors, site, product, customer, vehicle = fixtures()
+def browser_workflow(run, seed=fixtures, query=sql, draft_check=None, checkpoint=None, starting_quantity=100):
+    actors, site, product, customer, vehicle = seed()
 
     def api(actor, method, path, body=None, expected=(200,)):
         return support.http.api(method, "/api/v1" + path, actors[actor][1]["accessToken"], body, expected)[1]
 
-    today = sql("SELECT CURRENT_DATE")
+    today = query("SELECT CURRENT_DATE")
     order = api("warehouse", "POST", "/sales-orders", {
         "customerId": customer, "warehouseId": site, "orderDate": today, "paymentType": "CREDIT",
         "items": [{"productId": product, "quantity": 80}],
@@ -204,6 +204,8 @@ def browser_workflow(run):
     order_path = f"/sales-orders/{order_id}"
     api("peer", "GET", order_path, expected=(404,))
     api("warehouse", "POST", order_path + "/confirm", {"expectedVersion": 0, "commandId": str(uuid4())})
+    if checkpoint:
+        checkpoint("confirmed", api, order_id, None, None, None)
     browser = support.Browser()
 
     def navigate(actor, route):
@@ -226,6 +228,8 @@ def browser_workflow(run):
         cell("Shipments", number)
         submit("Confirm packed")
         shipment = api("warehouse", "GET", order_path + "/shipments")[0]["id"]
+        if checkpoint:
+            checkpoint("packed", api, order_id, shipment, None, browser)
         navigate("warehouse", "/deliveries")
         browser.button("New delivery plan")
         browser.field('[name="plannedDate"]', today)
@@ -240,6 +244,8 @@ def browser_workflow(run):
         cell("Dispatch", plan["number"])
         submit("Dispatch plan")
         api("finance", "POST", "/invoices", {"salesOrderId": order_id, "fulfilmentIds": [shipment]}, (409,))
+        if checkpoint:
+            checkpoint("dispatched", api, order_id, shipment, plan["id"], browser)
         print("PASS browser picked, packed, and dispatched with early invoice denied", flush=True)
         navigate("driver", "/deliveries")
         cell("View", plan["number"])
@@ -247,6 +253,8 @@ def browser_workflow(run):
         browser.field('[name="result"]', "DELIVERED")
         browser.field('[name="proofReference"]', "C3-POD-50")
         submit("Update stop")
+        if checkpoint:
+            checkpoint("delivered", api, order_id, shipment, plan["id"], browser)
         navigate("finance", "/invoices")
         browser.button("New invoice")
         browser.field("select", order_id)
@@ -254,7 +262,9 @@ def browser_workflow(run):
         browser.expect(f"Boolean(document.querySelector({selector}))", "Delivered shipment eligible")
         browser.js(f"document.querySelector({selector}).click()")
         submit("Save draft")
-        invoice_id = sql(f"SELECT id FROM invoices WHERE sales_order_id='{order_id}'")
+        invoice_id = query(f"SELECT id FROM invoices WHERE sales_order_id='{order_id}'")
+        if draft_check:
+            draft_check(invoice_id, actors["finance"][1]["accessToken"])
         invoice = api("finance", "GET", f"/invoices/{invoice_id}")
         cell("Issue", invoice["invoice"]["number"])
         submit("Issue invoice")
@@ -264,6 +274,8 @@ def browser_workflow(run):
         browser.field('[name="amount"]', "1200")
         browser.field(f'[name="allocation-{invoice_id}"]', "1000")
         submit("Record payment")
+        if checkpoint:
+            checkpoint("paid", api, order_id, shipment, invoice_id, browser)
         navigate("warehouse", "/returns")
         browser.button("New return")
         browser.field("select", invoice_id)
@@ -287,16 +299,20 @@ def browser_workflow(run):
         (run / "order-to-cash-return.png").write_bytes(b64decode(screenshot))
     finally:
         browser.socket.close()
-    balances = sql(f"""
+    balances = query(f"""
         SELECT quantity,reserved_qty,quantity-reserved_qty,known_value FROM stock_balances
         WHERE warehouse_id='{site}' AND product_id='{product}';
         SELECT amount FROM credit_notes WHERE invoice_id='{invoice_id}';
         SELECT amount-(SELECT SUM(allocated_amount) FROM sales_ar_payment_totals WHERE invoice_id='{invoice_id}')
             FROM payments WHERE customer_id='{customer}';""")
-    assert balances.splitlines() == ["53.000|30.000|23.000|636.000000", "60.00", "200.00"], balances
+    physical = starting_quantity - 47
+    assert balances.splitlines() == [
+        f"{physical}.000|30.000|{physical-30}.000|{physical*12}.000000", "60.00", "200.00"
+    ], balances
     print("PASS assigned proof, invoice, payment, receipt and independent return credit", flush=True)
     return {"browser": "PASS", "unauthorized_peer": 404, "predelivery_invoice": 409,
-            "physical": 53, "reserved": 30, "available": 23, "carrying_value": 636, "credit": 60, "unapplied": 200}
+            "physical": physical, "reserved": 30, "available": physical-30, "carrying_value": physical*12,
+            "credit": 60, "unapplied": 200}
 
 
 if __name__ == "__main__":

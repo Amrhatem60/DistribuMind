@@ -60,7 +60,7 @@ public class SecurityConfig implements WebMvcConfigurer {
                         .requestMatchers(
                                 "/auth/login",
                                 "/auth/refresh",
-                                "/auth/register",
+                                "/auth/otp/**",
                                 "/auth/logout",
                                 "/uploads/**",
                                 "/health",

@@ -1,0 +1,19 @@
+.phase-e-stock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.phase-e-stock .workspace-heading { padding-bottom: 0; }
+.phase-e-stock .panel { min-width: 0; }
+.phase-e-stock h2 { font: 800 17px var(--app-font), sans-serif; margin: 0 0 8px; }
+.phase-e-stock a:not(.secondary-button) { color: var(--blue); }
+.phase-e-stock-note { font-size: 13px; color: var(--muted); }
+.phase-e-stock-filters { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.phase-e-stock-filters label { display: grid; gap: 5px; }
+.phase-e-stock-filters input:not([type="checkbox"]) { min-height: 37px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; }
+.phase-e-stock-filters label.phase-e-stock-toggle { display: flex; align-items: center; min-height: 37px; }
+.phase-e-product-description p { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.phase-e-kpi-link { text-decoration: none; color: inherit; transition: border-color .15s; }
+.phase-e-kpi-link:hover, .phase-e-kpi-link:focus-visible { border-color: var(--blue); }
+.phase-e-description-cell { max-width: 250px; overflow: hidden; text-overflow: ellipsis; }
+.phase-e-po-summary { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 5px 0; }
+.phase-e-po-summary dt { font-size: 12px; color: var(--muted); }
+.phase-e-po-summary dd { margin: 2px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.procurement-items summary { cursor: pointer; color: var(--blue); }
+.modal-fields textarea { display: block; width: 100%; margin-top: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); }

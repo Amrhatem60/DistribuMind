@@ -20,12 +20,25 @@ public final class BillingDtos {
 
     public record Invoice(UUID id, String number, UUID customerId, UUID salesOrderId, LocalDate issueDate,
                           LocalDate dueDate, BigDecimal total, BigDecimal allocated, BigDecimal approvedCredits,
-                          BigDecimal outstanding, String status, boolean overdue) {}
+                          BigDecimal outstanding, String status, boolean overdue) {
+        /** Current collection classification. Stored workflow status remains available for transaction guards. */
+        @com.fasterxml.jackson.annotation.JsonProperty("effectiveStatus")
+        public String effectiveStatus() {
+            if ("DRAFT".equals(status) || "VOID".equals(status)) return status;
+            if (outstanding.signum() == 0) return "PAID";
+            if (overdue) return "OVERDUE";
+            return allocated.add(approvedCredits).signum() > 0 ? "PARTIALLY_PAID" : "UNPAID";
+        }
+    }
 
     public record InvoiceLine(UUID fulfilmentItemId, UUID productId, BigDecimal quantity, BigDecimal unitPrice,
                               BigDecimal discount, BigDecimal total) {}
 
     public record InvoiceDetail(Invoice invoice, List<InvoiceLine> items, List<PaymentHistoryEntry> paymentHistory) {}
+    public record InvoiceDocument(com.fasterxml.jackson.databind.JsonNode snapshot, String status,
+                                  InvoiceSettlementSummary settlement) {}
+    public record InvoiceSettlementSummary(BigDecimal allocated, BigDecimal approvedCredits,
+                                           BigDecimal outstanding, LocalDate asOf) {}
 
     public record PaymentHistoryEntry(UUID id, String number, LocalDate date, BigDecimal allocatedAmount) {}
 

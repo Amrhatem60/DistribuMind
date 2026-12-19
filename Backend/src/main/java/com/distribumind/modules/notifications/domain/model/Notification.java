@@ -27,6 +27,12 @@ public class Notification {
     @Column(nullable = false, length = 1000)
     private String message;
 
+    @Column(length = 120)
+    private String title;
+
+    @Column(nullable = false, length = 12)
+    private String priority = "NORMAL";
+
     @Column(name = "is_read", nullable = false)
     private boolean read;
 
@@ -49,6 +55,8 @@ public class Notification {
     public UUID getUserId() { return userId; }
     public String getType() { return type; }
     public String getMessage() { return message; }
+    public String getTitle() { return title; }
+    public String getPriority() { return priority; }
     public boolean isRead() { return read; }
     public Instant getCreatedAt() { return createdAt; }
 }

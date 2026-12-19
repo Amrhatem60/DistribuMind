@@ -19,6 +19,18 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder,UUI
  @Query(value="select p.* from purchase_orders p where " + SITE_LINK + " order by p.created_at desc,p.id",
         countQuery="select count(*) from purchase_orders p where " + SITE_LINK, nativeQuery=true)
  Page<PurchaseOrder> findForWorker(UUID actor, Pageable page);
+ String OPEN = "p.status IN ('SUBMITTED','APPROVED','PARTIALLY_RECEIVED')";
+ @Query(value="select p.* from purchase_orders p where " + OPEN + " and (:oversight or " + SITE_LINK + ") order by p.created_at desc,p.id",
+        countQuery="select count(*) from purchase_orders p where " + OPEN + " and (:oversight or " + SITE_LINK + ")", nativeQuery=true)
+ Page<PurchaseOrder> findOpen(boolean oversight, UUID actor, Pageable page);
+ @Query(value="select count(*) from purchase_orders p where " + OPEN + " and (:oversight or " + SITE_LINK + ")"
+       + """
+         and (cast(:site as uuid) is null
+           or exists (select 1 from receiving_allocations s join receiving_plans plan on plan.id=s.plan_id
+                      where plan.purchase_order_id=p.id and plan.state='ACTIVE' and s.warehouse_id=:site)
+           or exists (select 1 from goods_receipts g where g.purchase_order_id=p.id and g.warehouse_id=:site))
+         """, nativeQuery=true)
+ long countOpen(boolean oversight, UUID actor, UUID site);
  @Query(value="select exists(select 1 from purchase_orders p where p.id=:id and " + SITE_LINK + ")", nativeQuery=true)
  boolean workerCanRead(UUID id, UUID actor);
  boolean existsByPoNumber(String poNumber);

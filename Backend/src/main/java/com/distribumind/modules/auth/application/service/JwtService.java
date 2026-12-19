@@ -34,11 +34,13 @@ public class JwtService {
         this.refreshDays = refreshDays;
     }
 
-    public String createAccessToken(User user) {
+    public String createAccessToken(User user, String session) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .subject(user.getEmail())
                 .claim("uid", user.getId().toString())
+                .claim("type", "access")
+                .claim("sid", session)
                 .claim("roles", user.getRoles().stream().map(role -> role.getName()).toList())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(accessMinutes * 60)))

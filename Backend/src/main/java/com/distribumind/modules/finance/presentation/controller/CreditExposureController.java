@@ -17,10 +17,10 @@ public class CreditExposureController {
     }
 
     @GetMapping("/api/v1/customers/{id}/credit-status")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SALES_REP','SUPER_ADMIN')")
     public CreditExposureService.Exposure get(@PathVariable UUID id, Authentication authentication) {
         boolean scoped = authentication.getAuthorities().stream().noneMatch(authority ->
-                authority.getAuthority().equals("ROLE_MANAGER") || authority.getAuthority().equals("ROLE_FINANCE"));
+                java.util.Set.of("ROLE_MANAGER", "ROLE_FINANCE", "ROLE_SUPER_ADMIN").contains(authority.getAuthority()));
         return credit.get(id, scoped);
     }
 }

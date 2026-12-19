@@ -51,6 +51,27 @@ public class DeliveryPlanRepository {
             FROM delivery_plans p LEFT JOIN vehicles v ON p.vehicle_id = v.id
             """;
 
+    public record DashboardCounts(long plans, long delivered, long failed, long pending) {}
+
+    public DashboardCounts dashboardCounts(UUID actor, boolean enterprise, boolean siteRead, UUID site,
+                                           LocalDate from, LocalDate to) {
+        return jdbc.queryForObject("""
+                SELECT count(DISTINCT p.id) FILTER (WHERE p.planned_date BETWEEN ? AND ?) AS plans,
+                       count(*) FILTER (WHERE p.planned_date BETWEEN ? AND ? AND s.status='DELIVERED'
+                           AND s.delivered_at IS NOT NULL) AS delivered,
+                       count(*) FILTER (WHERE p.planned_date BETWEEN ? AND ? AND s.status='FAILED') AS failed,
+                       count(*) FILTER (WHERE p.status IN ('PLANNED','ASSIGNED','DISPATCHED')
+                           AND s.status='PENDING') AS pending
+                FROM delivery_plans p LEFT JOIN delivery_stops s ON s.plan_id=p.id
+                LEFT JOIN sales_orders o ON o.id=s.sales_order_id
+                WHERE p.status IN ('PLANNED','ASSIGNED','DISPATCHED','COMPLETED')
+                  AND (CAST(? AS uuid) IS NULL OR o.warehouse_id=?) AND
+                """ + PLAN_SCOPE,
+                (row, index) -> new DashboardCounts(row.getLong("plans"),row.getLong("delivered"),
+                        row.getLong("failed"),row.getLong("pending")), from,to,from,to,from,to,site,site,
+                enterprise,false,actor,siteRead,actor);
+    }
+
     private Plan mapPlan(ResultSet rs) throws SQLException {
         return new Plan(rs.getObject("id", UUID.class), rs.getString("plan_number"), rs.getObject("planned_date", LocalDate.class),
                 rs.getObject("vehicle_id", UUID.class), rs.getString("registration_number"),

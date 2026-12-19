@@ -85,6 +85,16 @@ public class SalesOrderService {
         return orders.visibleOrders(actor(),enterpriseRead(),access.hasRole("SALES_REP"),siteRead(),page,size,fulfilmentQueue);
     }
 
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('MANAGER','SALES_REP','WAREHOUSE','FINANCE','SUPER_ADMIN')")
+    public long dashboardOpenCount(UUID site) {
+        return orders.openCount(actor(), enterpriseRead(), access.hasRole("SALES_REP"), siteRead(), site);
+    }
+
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('MANAGER','SALES_REP','WAREHOUSE','FINANCE','SUPER_ADMIN')")
+    public List<SalesOrderRepository.Commitment> dashboardCommitments(UUID site) {
+        return orders.openCommitments(actor(), enterpriseRead(), access.hasRole("SALES_REP"), siteRead(), site);
+    }
+
     @Transactional(readOnly = true)
     public OrderDetail get(UUID id, boolean scoped) {
         OrderSummary order = find(id, false);
@@ -355,7 +365,7 @@ public class SalesOrderService {
         }
     }
 
-    private boolean enterpriseRead() { return access.hasRole("MANAGER") || access.hasRole("FINANCE"); }
+    private boolean enterpriseRead() { return access.financialOversight(); }
     private boolean siteRead() { return access.hasRole("WAREHOUSE") || access.hasRole("DELIVERY_COORDINATOR"); }
 
     private CustomerResponse lockCustomer(UUID orderId) {

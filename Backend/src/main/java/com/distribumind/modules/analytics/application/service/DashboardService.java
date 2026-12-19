@@ -33,11 +33,9 @@ public class DashboardService {
                 """);
         Long lowStock = jdbc.queryForObject("""
                 SELECT COUNT(*)
-                FROM inventory_reorder_levels r
-                LEFT JOIN stock_balances b
-                  ON b.product_id = r.product_id AND b.warehouse_id = r.warehouse_id
-                WHERE GREATEST(COALESCE(b.quantity, 0) - COALESCE(b.reserved_qty, 0), 0) <= r.reorder_level
-                  AND (CAST(? AS UUID) IS NULL OR r.warehouse_id = ?)
+                FROM inventory_stock_health h
+                WHERE h.status IN ('LOW_STOCK','OUT_OF_STOCK','FULLY_RESERVED')
+                  AND (CAST(? AS UUID) IS NULL OR h.warehouse_id = ?)
                 """, Long.class, warehouseId, warehouseId);
         Long purchaseOrdersInPeriod = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM purchase_orders

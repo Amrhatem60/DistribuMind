@@ -11,8 +11,8 @@ public class StockTransferController {
  @PostMapping @ResponseStatus(HttpStatus.CREATED)
  @PreAuthorize("hasRole('WAREHOUSE')")
  public TransferResponse create(@Valid @RequestBody CreateRequest request){return service.create(request);}
- @GetMapping @PreAuthorize("hasAnyRole('MANAGER','WAREHOUSE','FINANCE')") public List<TransferResponse> list(){return service.list();}
- @GetMapping("/{id}") @PreAuthorize("hasAnyRole('MANAGER','WAREHOUSE','FINANCE')") public TransferResponse get(@PathVariable UUID id){return service.get(id);}
+ @GetMapping @PreAuthorize("hasAnyRole('MANAGER','WAREHOUSE','FINANCE','SUPER_ADMIN')") public List<TransferResponse> list(){return service.list();}
+ @GetMapping("/{id}") @PreAuthorize("hasAnyRole('MANAGER','WAREHOUSE','FINANCE','SUPER_ADMIN')") public TransferResponse get(@PathVariable UUID id){return service.get(id);}
  @PostMapping("/{id}/post") @PreAuthorize("hasRole('WAREHOUSE')") public TransferResponse post(@PathVariable UUID id){return service.post(id);}
  @PostMapping("/{id}/dispatch") @PreAuthorize("hasRole('WAREHOUSE')")
  public TransferResponse dispatch(@PathVariable UUID id){return service.dispatch(id);}

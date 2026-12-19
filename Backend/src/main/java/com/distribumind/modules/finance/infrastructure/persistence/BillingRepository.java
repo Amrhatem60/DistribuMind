@@ -101,6 +101,18 @@ public class BillingRepository implements PrepaidFunds {
                 actor,size, (long) page * size);
     }
 
+    public Optional<String> printableSnapshot(UUID id) {
+        return jdbc.query("SELECT snapshot::text FROM invoice_documents WHERE invoice_id = ?",
+                (rs, index) -> rs.getString(1), id).stream().findFirst();
+    }
+
+    public void capturePrintableSnapshot(UUID id, String issuer, int terms) {
+        jdbc.update("""
+                INSERT INTO invoice_documents(invoice_id, snapshot)
+                VALUES (?, invoice_document_snapshot(?, CAST(? AS jsonb), ?, false))
+                """, id, id, issuer, terms);
+    }
+
     public List<InvoiceLine> invoiceLines(UUID id) {
         return jdbc.query("""
                 SELECT fulfilment_item_id, product_id, quantity, unit_price, discount_amount, line_total

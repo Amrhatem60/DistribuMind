@@ -17,6 +17,7 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     Page<Notification> findByUserId(UUID userId, Pageable pageable);
     Page<Notification> findByUserIdAndReadFalse(UUID userId, Pageable pageable);
     Optional<Notification> findByIdAndUserId(UUID id, UUID userId);
+    long countByUserIdAndReadFalse(UUID userId);
 
     @Modifying
     @Query("UPDATE Notification n SET n.read = true WHERE n.userId = :userId AND n.read = false")

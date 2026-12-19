@@ -24,6 +24,7 @@ import com.distribumind.modules.delivery.presentation.dto.DeliveryPlanDtos.StopR
 import com.distribumind.modules.delivery.presentation.dto.DeliveryPlanDtos.StopUpdate;
 import com.distribumind.modules.finance.application.service.CreditExposureService;
 import com.distribumind.modules.finance.application.service.BillingService;
+import com.distribumind.modules.finance.application.service.InvoiceIssuerBrand;
 import com.distribumind.modules.finance.infrastructure.persistence.BillingRepository;
 import com.distribumind.modules.finance.infrastructure.persistence.ReceivablesRepository;
 import com.distribumind.modules.inventory.application.service.InventoryService;
@@ -89,7 +90,7 @@ import org.springframework.transaction.annotation.Transactional;
         com.distribumind.modules.sales.application.service.ShipmentService.class,
         FulfilmentService.class, FulfilmentRepository.class, PricingService.class, PriceListRepository.class,
         CreditExposureService.class, SalesCommitmentRepository.class, ReceivablesRepository.class,
-        BillingService.class, BillingRepository.class, SalesBillingRepository.class,
+        BillingService.class, InvoiceIssuerBrand.class, BillingRepository.class, SalesBillingRepository.class,
         com.distribumind.modules.finance.infrastructure.persistence.SettlementRepository.class,
         InventoryService.class, com.distribumind.modules.inventory.application.service.InventoryPosting.class, WarehouseService.class, CatalogService.class, CustomerService.class,
         CurrentUserService.class, AuditService.class, DocumentNumberService.class, SystemSettingsService.class,

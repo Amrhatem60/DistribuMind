@@ -20,7 +20,8 @@ export function fillReportingDates(rows, keys, from, to) {
   const end = Date.parse(`${to}T00:00:00Z`)
   while (day.getTime() <= end) {
     const date = day.toISOString().slice(0,10)
-    result.push(Object.fromEntries([['date',date],...keys.map(key => [key,byDate.get(date)?.[key] ?? 0])]))
+    const observed = byDate.get(date)
+    result.push(Object.fromEntries([['date',date],...keys.map(key => [key,observed ? observed[key] ?? null : 0])]))
     day.setUTCDate(day.getUTCDate() + 1)
   }
   return result

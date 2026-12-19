@@ -8,11 +8,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi import Depends
 from app.security import require_internal_service_token
-from app.config import settings
+from app.config import configured_value, settings
 from app.routers.demand import router as demand_router
 from app.routers.kpi import router as kpi_router
 from app.routers.scenario import router as scenario_router
 from app.routers.assistant import router as assistant_router
+from app.routers.forecast import router as forecast_router
 from app.services.claude_client import claude_client
 
 
@@ -40,6 +41,7 @@ app = FastAPI(
     ),
     version=settings.app_version,
     lifespan=lifespan,
+    telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False, "auto_configure": False},
 )
 
 
@@ -213,6 +215,8 @@ async def http_exception_handler(
         code = "AI_SERVICE_NOT_CONFIGURED"
     elif exc.status_code == 502:
         code = "AI_PROVIDER_ERROR"
+    elif exc.status_code == 504:
+        code = "AI_PROVIDER_TIMEOUT"
     else:
         code = "HTTP_ERROR"
 
@@ -242,13 +246,9 @@ async def readiness_check(request: Request):
             "mode": "mock",
         }
 
-    api_key = settings.anthropic_api_key
-
-    is_configured = (
-        api_key is not None
-        and bool(api_key.get_secret_value().strip())
-        and bool(settings.anthropic_model.strip())
-    )
+    is_configured = all(configured_value(value) for value in (
+        settings.anthropic_api_key, settings.anthropic_model, settings.ai_service_token
+    ))
 
     if not is_configured:
         return error_response(
@@ -286,6 +286,8 @@ app.include_router(
 )
 
 app.include_router(assistant_router, prefix="/ai", tags=["Assistant"],
+                   dependencies=[Depends(require_internal_service_token)])
+app.include_router(forecast_router, prefix="/ai", tags=["Forecasting"],
                    dependencies=[Depends(require_internal_service_token)])
 
 

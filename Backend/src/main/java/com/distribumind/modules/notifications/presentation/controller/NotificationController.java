@@ -39,6 +39,11 @@ public class NotificationController {
         return service.markRead(id);
     }
 
+    @GetMapping("/unread-count")
+    public long unreadCount() {
+        return service.unreadCount();
+    }
+
     @PatchMapping("/read-all")
     public int markAllRead() {
         return service.markAllRead();

@@ -70,7 +70,21 @@ async function startSession(action, credentials) {
 }
 
 export const login = (email, password) => startSession('login', { email, password })
-export const register = credentials => startSession('register', credentials)
+export const signInWithOtp = (challengeId, code) => startSession('otp/login', { challengeId, code })
+
+export async function mockOtpMode(signal) {
+  return readResponse(await fetch(`${API_ORIGIN}/auth/otp/mode`, { signal }))
+}
+
+async function otpRequest(action, body) {
+  return readResponse(await fetch(`${API_ORIGIN}/auth/otp/${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }))
+}
+
+export const requestMockOtp = (identifier, purpose) => otpRequest('request', { identifier, purpose })
+export const verifyMockRegistration = (challengeId, code) => otpRequest('verify-registration', { challengeId, code })
+export const finishMockRegistration = (ticket, fullName) => otpRequest('register', { ticket, fullName })
 
 export async function refreshSession() {
   const refreshToken = getRefreshToken()

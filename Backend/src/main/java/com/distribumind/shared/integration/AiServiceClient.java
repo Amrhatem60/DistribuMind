@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
@@ -55,7 +56,8 @@ public class AiServiceClient {
     }
 
     public Optional<AiExplanationResponse> assistant(Object businessData) {
-        return request("/ai/assistant", businessData, "en");
+        String language = businessData instanceof Map<?, ?> data && "ar".equals(data.get("response_language")) ? "ar" : "en";
+        return request("/ai/assistant", businessData, language);
     }
 
     public Optional<AiExplanationResponse> kpiResult(Object businessData) {
@@ -70,6 +72,16 @@ public class AiServiceClient {
         return request("/ai/explain-scenario", businessData, language);
     }
 
+    public Optional<JsonNode> forecast(Object numericalSeries) {
+        try {
+            return Optional.ofNullable(restTemplate.postForObject(baseUrl + "/ai/forecast",
+                    new HttpEntity<>(objectMapper.writeValueAsString(numericalSeries), headers()), JsonNode.class));
+        } catch (RestClientException | JsonProcessingException error) {
+            log.warn("Forecast service request failed: {}", error.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
     private Optional<String> post(String path, Object businessData, String responseLanguage) {
         return request(path, businessData, responseLanguage).map(AiExplanationResponse::explanation);
     }
@@ -80,17 +92,11 @@ public class AiServiceClient {
                 responseLanguage == null || responseLanguage.isBlank() ? "en" : responseLanguage);
         request.put("business_data", businessData);
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        if (!serviceToken.isBlank()) {
-            headers.setBearerAuth(serviceToken);
-        }
-
         try {
             String json = objectMapper.writeValueAsString(request);
             AiExplanationResponse response = restTemplate.postForObject(
                     baseUrl + path,
-                    new HttpEntity<>(json, headers),
+                    new HttpEntity<>(json, headers()),
                     AiExplanationResponse.class
             );
             if (response == null || response.explanation() == null
@@ -109,6 +115,13 @@ public class AiServiceClient {
             log.warn("AI service {} is unavailable: {}", path, e.getClass().getSimpleName());
             return Optional.empty();
         }
+    }
+
+    private HttpHeaders headers() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        if (!serviceToken.isBlank()) headers.setBearerAuth(serviceToken);
+        return headers;
     }
 
     public record AiExplanationResponse(String explanation, boolean simulated, String source) {

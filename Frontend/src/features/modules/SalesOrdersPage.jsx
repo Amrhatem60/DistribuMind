@@ -1,19 +1,20 @@
+import { useI18n } from '../../i18n/LocaleProvider'
 import { useEffect, useRef, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext } from 'react-router-dom'
 import { apiRequest, listAllPages } from '../../services/api'
 
 const titles = { new: 'New sales order', edit: 'Edit draft', view: 'Sales order', confirm: 'Confirm order',
   cancel: 'Cancel order', fulfil: 'Record pick', history: 'Shipments', 'close-remainder': 'Close unshipped remainder',
   creditRequest: 'Request credit exception', creditApproval: 'Review credit exception' }
-const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EGP' })
 
 export function SalesOrdersPage({ fulfilmentMode = false }) {
+  const {t:tr,error:localError,money,date,status:localStatus}=useI18n('operations')
   const roles = useOutletContext()?.roles || []
   const manager = roles.includes('MANAGER')
   const finance = roles.includes('FINANCE')
   const canWrite = !fulfilmentMode && (manager || roles.includes('SALES_REP'))
   const canFulfil = fulfilmentMode && roles.includes('WAREHOUSE')
-  const canRead = manager || roles.some(role => ['WAREHOUSE', 'FINANCE', 'DELIVERY_COORDINATOR', 'SALES_REP'].includes(role))
+  const canRead = manager || roles.some(role => ['WAREHOUSE', 'FINANCE', 'DELIVERY_COORDINATOR', 'SALES_REP', 'SUPER_ADMIN'].includes(role))
   const needsCustomers = manager || roles.includes('SALES_REP') || roles.includes('FINANCE')
   const [records, setRecords] = useState(null)
   const [options, setOptions] = useState(null)
@@ -27,12 +28,12 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
   useEffect(() => {
     if (!canRead) return
     let active = true
-    Promise.all([listAllPages('/products'), apiRequest(needsCustomers ? '/warehouses/operational-options' : '/warehouses'), needsCustomers ? listAllPages('/customers') : []])
-      .then(([products, warehouses, customers]) => {
-        if (active) setOptions({ products, warehouses, customers })
+    Promise.all([listAllPages('/products'), apiRequest(needsCustomers ? '/warehouses/operational-options' : '/warehouses'), needsCustomers ? listAllPages('/customers') : [], manager?apiRequest('/units'):[]])
+      .then(([products, warehouses, customers, units]) => {
+        if (active) setOptions({ products, warehouses, customers, units })
       }).catch(cause => { if (active) setError(cause.message) })
     return () => { active = false }
-  }, [canRead, needsCustomers])
+  }, [canRead, needsCustomers, manager])
 
   useEffect(() => {
     if (!canRead) return
@@ -68,52 +69,49 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
 
   return <div className="page-enter">
     <div className="page-heading">
-      <div><h1>{fulfilmentMode ? 'Fulfilment' : 'Sales Orders'}</h1>
-        <p>{fulfilmentMode ? 'Pick reserved stock and pack shipments for dispatch.' : 'Price orders, review stock and credit, and confirm customer commitments.'}</p></div>
-      {canWrite && <button className="primary-button" onClick={() => open('new')} disabled={opening}>New sales order</button>}
+      <div><h1>{fulfilmentMode ? tr("Fulfilment") : tr("Sales Orders")}</h1>
+        <p>{fulfilmentMode ? tr("Pick and pack reserved stock. Dispatch the assigned delivery plan to post the stock issue.") : tr("Price orders, review stock and credit, and confirm customer commitments.")}</p></div>
+      {canWrite && <button className="primary-button" onClick={() => open('new')} disabled={opening}>{tr("New sales order")}</button>}
+      {roles.includes('MANAGER')&&<Link className="secondary-button" to="/operations-research?resource=capacity">{tr("Product mix recommendation")}</Link>}
     </div>
     {canRead ? <section className="panel module-panel">
-      {error && <p role="alert" className="module-error">{error}</p>}
-      {notice && <p role="status" className="procurement-success">{notice}</p>}
+      {error && <p role="alert" className="module-error">{localError(error)}</p>}
+      {notice && <p role="status" className="procurement-success">{localError(notice)}</p>}
       <div className="table-scroll"><table className="data-table">
         <thead><tr>{['Order', 'Customer', 'Order date', 'Payment', 'Total', 'Status', 'Actions'].map(label =>
-          <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <th scope="col" key={label}>{tr(label)}</th>)}</tr></thead>
         <tbody>{records?.length ? records.map(row => <tr key={row.id}>
           <td>{row.orderNumber}</td><td>{options?.customers.find(customer => customer.id === row.customerId)?.name || row.customerId}</td>
-          <td>{row.orderDate}</td><td>{row.paymentType}</td><td>{currency.format(row.totalAmount)}</td>
-          <td>{row.status.replaceAll('_', ' ')}</td>
+          <td>{date(row.orderDate)}</td><td>{localStatus(row.paymentType)}</td><td>{money(row.totalAmount)}</td>
+          <td>{localStatus(row.status)}</td>
           <td><div className="toolbar-actions">
             <button className="secondary-button small-button" onClick={() => open(fulfilmentMode ? 'history' : 'view', row.id)} disabled={opening}>
-              {fulfilmentMode ? 'Shipments' : 'View'}</button>
+              {fulfilmentMode ? tr("Shipments") : tr("View")}</button>
             {canFulfil && ['CONFIRMED', 'PARTIALLY_FULFILLED'].includes(row.status) &&
-              <button className="secondary-button small-button" onClick={() => open('fulfil', row.id)} disabled={opening}>Record pick</button>}
+              <button className="secondary-button small-button" onClick={() => open('fulfil', row.id)} disabled={opening}>{tr("Record pick")}</button>}
             {canWrite && row.status === 'DRAFT' && <>
-              <button className="secondary-button small-button" onClick={() => open('edit', row.id)} disabled={opening}>Edit draft</button>
-              <button className="secondary-button small-button" onClick={() => open('confirm', row.id)} disabled={opening}>Confirm</button>
+              <button className="secondary-button small-button" onClick={() => open('edit', row.id)} disabled={opening}>{tr("Edit draft")}</button>
+              <button className="secondary-button small-button" onClick={() => open('confirm', row.id)} disabled={opening}>{tr("Confirm")}</button>
               {row.paymentType === 'CREDIT' &&
-                <button className="secondary-button small-button" onClick={() => open('creditRequest', row.id)} disabled={opening}>
-                  Request credit exception
-                </button>}
+                <button className="secondary-button small-button" onClick={() => open('creditRequest', row.id)} disabled={opening}>{tr("Request credit exception")+" "}</button>}
             </>}
             {!fulfilmentMode && finance && row.status === 'DRAFT' && row.paymentType === 'CREDIT' &&
-              <button className="secondary-button small-button" onClick={() => open('creditApproval', row.id)} disabled={opening}>
-                Review credit exception
-              </button>}
+              <button className="secondary-button small-button" onClick={() => open('creditApproval', row.id)} disabled={opening}>{tr("Review credit exception")+" "}</button>}
             {canWrite && ['DRAFT', 'CONFIRMED'].includes(row.status) &&
-              <button className="secondary-button small-button" onClick={() => open('cancel', row.id)} disabled={opening}>Cancel order</button>}
+              <button className="secondary-button small-button" onClick={() => open('cancel', row.id)} disabled={opening}>{tr("Cancel order")}</button>}
             {canWrite && row.status === 'PARTIALLY_FULFILLED' &&
-              <button className="secondary-button small-button" onClick={() => open('close-remainder', row.id)} disabled={opening}>Close remainder</button>}
+              <button className="secondary-button small-button" onClick={() => open('close-remainder', row.id)} disabled={opening}>{tr("Close remainder")}</button>}
           </div></td>
         </tr>) : <tr><td className="empty-cell" colSpan={7}>
-          {error ? 'Unable to load sales orders.' : records ? 'No sales orders found.' : 'Loading sales orders…'}
+          {error ? tr("Unable to load sales orders.") : records ? tr("No sales orders found.") : tr("Loading sales orders…")}
         </td></tr>}</tbody>
       </table></div>
       <div className="table-footer">
-        <span>Page {page + 1}</span>
-        <div><button disabled={!records || page === 0} onClick={() => setPage(value => value - 1)}>Previous</button>
-          <button disabled={records?.length !== 20} onClick={() => setPage(value => value + 1)}>Next</button></div>
+        <span>{tr("Page")+" "}{page + 1}</span>
+        <div><button disabled={!records || page === 0} onClick={() => setPage(value => value - 1)}>{tr("Previous")}</button>
+          <button disabled={records?.length !== 20} onClick={() => setPage(value => value + 1)}>{tr("Next")}</button></div>
       </div>
-    </section> : <p role="status">Your role does not have access to sales orders.</p>}
+    </section> : <p role="status">{tr("Your role does not have access to sales orders.")}</p>}
     {operation && <SalesOrderDialog {...operation} options={options} canFulfil={canFulfil}
       onClose={() => setOperation(null)} onSaved={order => {
         setOperation(null)
@@ -125,8 +123,20 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
 }
 
 function SalesOrderDialog({ action, detail, history, requests, payments, shipments, options, canFulfil, onClose, onSaved }) {
+  const {t:tr,error:localError,money,date,status:localStatus}=useI18n('operations')
+  const manager=useOutletContext()?.roles?.includes('MANAGER')
   const dialog = useRef(null)
   const order = detail?.order
+  function reservedPlanning(line) {
+    const unit=options?.units?.find(unit=>unit.id===options.products.find(p=>p.id===line.productId)?.unitId)
+    const warehouse=options?.warehouses?.find(site=>site.id===order?.warehouseId)
+    const quantity=Math.round(Math.min(line.reservedQty,line.quantity-line.fulfilledQty)*1000)/1000
+    if(!manager||!['CONFIRMED','PARTIALLY_FULFILLED'].includes(order?.status)||!(quantity>0)||!unit||!warehouse)return null
+    return <Link to="/operations-research?type=TRANSPORTATION" state={{reservedDecision:{
+      quantity,unit:unit.code,integer:!unit.allowsDecimal,source:warehouse.name.slice(0,80),
+      label:'Reserved quantity for '+order.orderNumber+' · '+(options.products.find(p=>p.id===line.productId)?.sku||'product')
+    }}}>{tr("Plan reserved order shipment")}</Link>
+  }
   const draft = action === 'new' || action === 'edit'
   const viewing = action === 'view' || action === 'history'
   const issuing = action === 'fulfil'
@@ -218,113 +228,115 @@ function SalesOrderDialog({ action, detail, history, requests, payments, shipmen
   return <dialog ref={dialog} className="modal procurement-dialog" aria-labelledby="sales-order-title"
     onCancel={event => { event.preventDefault(); if (!saving) onClose() }}>
     <form onSubmit={submit}>
-      <div className="modal-head"><h2 id="sales-order-title">{titles[action]}{order && ` · ${order.orderNumber}`}</h2></div>
-      {draft && !options && <p role="status" className="procurement-note">Loading form choices…</p>}
+      <div className="modal-head"><h2 id="sales-order-title">{tr(titles[action])}{order && ` · ${order.orderNumber}`}</h2></div>
+      {draft && !options && <p role="status" className="procurement-note">{tr("Loading form choices…")}</p>}
       {draft && options && <>
         <div className="modal-fields">
-          <label>Customer<select name="customerId" required defaultValue={order?.customerId || ''}>
-            <option value="">Select…</option>
+          <label>{tr("Customer")}<select name="customerId" required defaultValue={order?.customerId || ''}>
+            <option value="">{tr("Select…")}</option>
             {options.customers.filter(row => row.active).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select></label>
-          <label>Warehouse<select name="warehouseId" required defaultValue={order?.warehouseId || ''}>
-            <option value="">Select…</option>
+          <label>{tr("Warehouse")}<select name="warehouseId" required defaultValue={order?.warehouseId || ''}>
+            <option value="">{tr("Select…")}</option>
             {options.warehouses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select></label>
-          <label>Order date<input name="orderDate" type="date" defaultValue={order?.orderDate || today} required /></label>
-          <label>Required date<input name="requiredDate" type="date" defaultValue={order?.requiredDate || ''} /></label>
-          <label>Payment type<select name="paymentType" defaultValue={order?.paymentType || 'CREDIT'}>
-            <option value="CREDIT">Credit</option><option value="CASH">Cash</option>
+          <label>{tr("Order date")}<input name="orderDate" type="date" defaultValue={order?.orderDate || today} required /></label>
+          <label>{tr("Required date")}<input name="requiredDate" type="date" defaultValue={order?.requiredDate || ''} /></label>
+          <label>{tr("Payment type")}<select name="paymentType" defaultValue={order?.paymentType || 'CREDIT'}>
+            <option value="CREDIT">{tr("Credit")}</option><option value="CASH">{tr("Cash")}</option>
           </select></label>
         </div>
         {lines.map(({ key, productId, quantity, discount }, index) => <fieldset key={key} className="procurement-line modal-fields">
-          <legend>Item {index + 1}</legend>
-          <label>Product<select name={`product-${key}`} required defaultValue={productId || ''}>
-            <option value="">Select…</option>
+          <legend>{tr("Item")+" "}{index + 1}</legend>
+          <label>{tr("Product")}<select name={`product-${key}`} required defaultValue={productId || ''}>
+            <option value="">{tr("Select…")}</option>
             {options.products.filter(row => row.status === 'ACTIVE').map(row =>
               <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}
           </select></label>
-          <label>Quantity<input type="number" min="0.001" step="0.001" name={`quantity-${key}`} defaultValue={quantity} required /></label>
-          <label>Discount (EGP)<input type="number" min="0" step="0.01" name={`discount-${key}`} defaultValue={discount ?? 0} /></label>
+          <label>{tr("Quantity")}<input type="number" min="0.001" step="0.001" name={`quantity-${key}`} defaultValue={quantity} required /></label>
+          <label>{tr("Discount (EGP)")}<input type="number" min="0" step="0.01" name={`discount-${key}`} defaultValue={discount ?? 0} /></label>
           {lines.length > 1 && <button type="button" className="secondary-button"
-            onClick={() => setLines(current => current.filter(line => line.key !== key))}>Remove item {index + 1}</button>}
+            onClick={() => setLines(current => current.filter(line => line.key !== key))}>{tr("Remove item")+" "}{index + 1}</button>}
         </fieldset>)}
         <button type="button" className="secondary-button" onClick={() => {
           const key = nextLine.current++
           setLines(current => [...current, { key }])
-        }}>Add item</button>
+        }}>{tr("Add item")}</button>
       </>}
-      {!draft && order && <p className="procurement-note">{order.status} · {currency.format(order.totalAmount)}</p>}
-      {detail?.belowCostWarning && <p className="procurement-note">At least one line is priced below its current stock cost.</p>}
+      {!draft && order && <p className="procurement-note">{localStatus(order.status)} · {money(order.totalAmount)}</p>}
+      {detail?.belowCostWarning && <p className="procurement-note">{tr("At least one line is priced below its current stock cost.")}</p>}
       {action === 'view' && <ul className="procurement-items">{detail.items.map(line => <li key={line.id}>
         <strong>{options?.products.find(row => row.id === line.productId)?.name || line.productId}</strong>
-        <span>{line.quantity} × {currency.format(line.unitPrice)} · discount {currency.format(line.discount)} · {currency.format(line.lineTotal)}</span>
+        <span>{line.quantity} × {money(line.unitPrice)}{" "+tr("· discount")+" "}{money(line.discount)} · {money(line.lineTotal)}</span>
+        {reservedPlanning(line)}
+        {manager&&['CONFIRMED','PARTIALLY_FULFILLED'].includes(order.status)&&line.quantity-line.fulfilledQty-line.reservedQty>0&&
+          <Link to={'/operations-research?type=TRANSPORTATION&productId='+encodeURIComponent(line.productId)}
+            state={{demand:{quantity:Math.round((line.quantity-line.fulfilledQty-line.reservedQty)*1000)/1000,
+              label:'Unreserved outstanding order '+order.orderNumber}}}>{tr("Plan unreserved order allocation")}</Link>}
       </li>)}</ul>}
       {action === 'history' && <ul className="procurement-items">{shipments.map(shipment =>
         <li key={shipment.id}>
-          <strong>{shipment.status === 'FAILED_HELD' ? 'Failed delivery · custody held' : shipment.status}</strong>
+          <strong>{shipment.status === 'FAILED_HELD' ? tr("Failed delivery · custody held") : localStatus(shipment.status)}</strong>
           <span>{shipment.lines.map(line =>
             `${options?.products.find(product => product.id === line.productId)?.sku || line.productId} × ${line.quantity}`).join(', ')}
           </span>
           {shipment.shortageReason && <span>{shipment.shortageReason}</span>}
           {canFulfil && shipment.status === 'PICKED' && <button type="button" className="secondary-button"
-            disabled={saving} onClick={() => updateShipment(shipment.id, 'pack')}>Confirm packed</button>}
+            disabled={saving} onClick={() => updateShipment(shipment.id, 'pack')}>{tr("Confirm packed")}</button>}
           {canFulfil && ['PICKED', 'PACKED'].includes(shipment.status) && <button type="button" className="secondary-button"
-            disabled={saving} onClick={() => updateShipment(shipment.id, 'cancel')}>Cancel unshipped work</button>}
+            disabled={saving} onClick={() => updateShipment(shipment.id, 'cancel')}>{tr("Cancel unshipped work")}</button>}
         </li>)}</ul>}
       {action === 'history' && <ul className="procurement-items">{history.length ? history.map(receipt =>
         <li key={receipt.id}><strong>{receipt.number}</strong>
           <span>{receipt.items.map(line =>
             `${options?.products.find(product => product.id === line.productId)?.sku || line.productId} × ${line.quantity}`).join(', ')}</span>
-        </li>) : <li>No stock has been issued for this order.</li>}</ul>}
+        </li>) : <li>{tr("No stock has been issued for this order.")}</li>}</ul>}
       {issuing && <div className="modal-fields">{detail.items.filter(line => line.quantity > line.fulfilledQty).map(line => {
         const remaining = Math.round((line.quantity - line.fulfilledQty) * 1000) / 1000
         const name = options?.products.find(product => product.id === line.productId)?.name || line.productId
-        return <label key={line.id}>{name} · {remaining} remaining
-          <input name={`issue-${line.id}`} type="number" min="0.001" max={remaining} step="0.001" /></label>
+        return <label key={line.id}>{name} · {remaining}{" "+tr("remaining")+" "}<input name={`issue-${line.id}`} type="number" min="0.001" max={remaining} step="0.001" /></label>
       })}</div>}
       {action === 'confirm' && <div className="modal-fields">
-        {order.paymentType === 'CASH' && order.totalAmount > 0 && <label>Verified customer payment
-          <select name="paymentId" required>
-            <option value="">Select available funds</option>
+        {order.paymentType === 'CASH' && order.totalAmount > 0 && <label>{tr("Verified customer payment")+" "}<select name="paymentId" required>
+            <option value="">{tr("Select available funds")}</option>
             {payments.filter(payment => Number(payment.available) >= Number(order.totalAmount)).map(payment =>
-              <option key={payment.id} value={payment.id}>{payment.number} · {currency.format(payment.available)}</option>)}
+              <option key={payment.id} value={payment.id}>{payment.number} · {money(payment.available)}</option>)}
           </select>
         </label>}
-        {order.paymentType === 'CREDIT' && requests.some(item => item.approved) && <label>Approved exception
-          <select name="creditExceptionId">
-            <option value="">Use ordinary credit terms</option>
+        {order.paymentType === 'CREDIT' && requests.some(item => item.approved) && <label>{tr("Approved exception")+" "}<select name="creditExceptionId">
+            <option value="">{tr("Use ordinary credit terms")}</option>
             {requests.filter(item => item.approved).map(({ request }) =>
-              <option key={request.id} value={request.id}>{currency.format(request.projectedExposure)} · {request.reason}</option>)}
+              <option key={request.id} value={request.id}>{money(request.projectedExposure)} · {request.reason}</option>)}
           </select>
         </label>}
       </div>}
       {action === 'creditRequest' && <div className="modal-fields">
-        <label>Business reason<input name="reason" maxLength={1000} required /></label>
+        <label>{tr("Business reason")}<input name="reason" maxLength={1000} required /></label>
       </div>}
       {action === 'creditApproval' && <div className="modal-fields">
         {requests.some(item => !item.approved) ? <>
-          <label>Pending exception<select name="requestId" required>
-            <option value="">Select an exception</option>
+          <label>{tr("Pending exception")}<select name="requestId" required>
+            <option value="">{tr("Select an exception")}</option>
             {requests.filter(item => !item.approved).map(({ request }) =>
-              <option key={request.id} value={request.id}>{currency.format(request.projectedExposure)} · {request.reason}</option>)}
+              <option key={request.id} value={request.id}>{money(request.projectedExposure)} · {request.reason}</option>)}
           </select></label>
           <ul className="procurement-items">{requests.filter(item => !item.approved).map(({ request }) =>
             <li key={request.id}><strong>{request.reason}</strong>
-              <span>Order {currency.format(request.commercialAmount)} · excess {currency.format(request.excess)} · expires {new Date(request.expiresAt).toLocaleString()}</span>
+              <span>{tr("Order")+" "}{money(request.commercialAmount)}{" "+tr("· excess")+" "}{money(request.excess)}{" "+tr("· expires")+" "}{date(request.expiresAt,{dateStyle:'medium',timeStyle:'short'})}</span>
             </li>)}</ul>
-        </> : <p role="status">No pending credit exceptions for this revision.</p>}
+        </> : <p role="status">{tr("No pending credit exceptions for this revision.")}</p>}
       </div>}
-      {issuing && <div className="modal-fields"><label>Partial pick reason<input name="shortageReason" maxLength={1000} /></label></div>}
+      {issuing && <div className="modal-fields"><label>{tr("Partial pick reason")}<input name="shortageReason" maxLength={1000} /></label></div>}
       {['cancel', 'close-remainder'].includes(action) && <div className="modal-fields">
-        <label>{action === 'cancel' ? 'Cancellation reason' : 'Closure reason and customer agreement'}
+        <label>{action === 'cancel' ? tr("Cancellation reason") : tr("Closure reason and customer agreement")}
           <input name="reason" maxLength={1000} required /></label>
       </div>}
-      {error && <p role="alert" className="error-text">{error}</p>}
+      {error && <p role="alert" className="error-text">{localError(error)}</p>}
       <div className="modal-actions">
-        <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Close</button>
+        <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>{tr("Close")}</button>
         {!viewing && <button className="primary-button"
           disabled={saving || (draft && !options) || (action === 'creditApproval' && !requests.some(item => !item.approved))}>
-          {saving ? 'Saving…' : draft ? 'Save draft' : titles[action]}
+          {saving ? tr("Saving…") : draft ? tr("Save draft") : titles[action]}
         </button>}
       </div>
     </form>

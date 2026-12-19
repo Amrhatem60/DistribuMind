@@ -124,11 +124,11 @@ public class GoodsReceiptService {
    throw new ConflictException("Received quantity exceeds remaining quantity for SKU " + item.getProduct().getSku());
   }
  }
- @Transactional(readOnly=true) public GoodsReceiptResponse get(UUID id){var receipt = find(id); if (!access.hasRole("MANAGER") && !access.assignedSites().contains(receipt.getWarehouseId())) throw WarehouseAccess.missing(); return response(receipt);}
- @Transactional(readOnly=true) public org.springframework.data.domain.Page<GoodsReceiptResponse> list(org.springframework.data.domain.Pageable pageable){var rows = access.hasRole("MANAGER") ? receipts.findAll(pageable) : receipts.findByWarehouseIdIn(access.assignedSites(), pageable); return rows.map(this::response);}
+ @Transactional(readOnly=true) public GoodsReceiptResponse get(UUID id){var receipt = find(id); if (!(access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN")) && !access.assignedSites().contains(receipt.getWarehouseId())) throw WarehouseAccess.missing(); return response(receipt);}
+ @Transactional(readOnly=true) public org.springframework.data.domain.Page<GoodsReceiptResponse> list(org.springframework.data.domain.Pageable pageable){var rows = (access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN")) ? receipts.findAll(pageable) : receipts.findByWarehouseIdIn(access.assignedSites(), pageable); return rows.map(this::response);}
  private GoodsReceipt find(UUID id){return receipts.findDetailedById(id).orElseThrow(()->WarehouseAccess.missing());}
  private GoodsReceiptResponse response(GoodsReceipt receipt) {
-  boolean commercial = access.hasRole("MANAGER");
+  boolean commercial = (access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN"));
   var lines = receipt.getItems().stream().map(item -> {
    var line = item.getPurchaseOrderItem();
    var totals = plans.totals(line, commercial, commercial ? null : receipt.getWarehouseId());

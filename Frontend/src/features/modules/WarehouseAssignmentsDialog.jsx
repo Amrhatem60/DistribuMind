@@ -1,7 +1,9 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useI18n } from '../../i18n/LocaleProvider'
+import { useEffect, useRef, useState } from 'react'
 import { apiRequest, listAllPages } from '../../services/api'
 
 export default function WarehouseAssignmentsDialog({ warehouse, onClose, onChanged }) {
+  const {t:tr,error:localError}=useI18n('operations')
   const dialog = useRef(null)
   const [record, setRecord] = useState(warehouse)
   const [terms, setTerms] = useState([])
@@ -50,32 +52,32 @@ export default function WarehouseAssignmentsDialog({ warehouse, onClose, onChang
   }
   return <dialog ref={dialog} className="modal procurement-dialog" aria-labelledby="warehouse-admin-title"
     onCancel={event=>{event.preventDefault(); if (!busy) onClose()}}>
-    <form onSubmit={submit}><div className="modal-head"><h2 id="warehouse-admin-title">{warehouse.name} · Assignments</h2></div>
-      {!ready && !error && <p role="status">Loading assignments…</p>}
+    <form onSubmit={submit}><div className="modal-head"><h2 id="warehouse-admin-title">{warehouse.name}{" "+tr("· Assignments")}</h2></div>
+      {!ready && !error && <p role="status">{tr("Loading assignments…")}</p>}
       {ready && <>
-        <p className="procurement-note">{record.operationalActive ? 'Operational' : 'Operations on hold'} · {primary ? 'Primary manager: ' + name(primary.userId) : 'Assign a primary manager before activating operations.'}</p>
+        <p className="procurement-note">{record.operationalActive ? tr("Operational") : tr("Operations on hold")} · {primary ? 'Primary manager: ' + name(primary.userId) : tr("Assign a primary manager before activating operations.")}</p>
         <div className="modal-fields">
-          <label>Action<select value={action} onChange={event=>{setAction(event.target.value);setTarget('')}}>
-            <option value="primary">Assign primary manager</option><option value="member">Add member</option>
-            <option value="revoke">Revoke assignment</option><option value="status">{record.operationalActive ? 'Suspend operations' : 'Activate operations'}</option>
+          <label>{tr("Action")}<select value={action} onChange={event=>{setAction(event.target.value);setTarget('')}}>
+            <option value="primary">{tr("Assign primary manager")}</option><option value="member">{tr("Add member")}</option>
+            <option value="revoke">{tr("Revoke assignment")}</option><option value="status">{record.operationalActive ? tr("Suspend operations") : tr("Activate operations")}</option>
           </select></label>
-          {personAction && <label>Eligible account<select required value={target} onChange={event=>setTarget(event.target.value)}>
-            <option value="">Select account…</option>{people.map(user=><option key={user.id} value={user.id}>{user.fullName} · {user.email}</option>)}
+          {personAction && <label>{tr("Eligible account")}<select required value={target} onChange={event=>setTarget(event.target.value)}>
+            <option value="">{tr("Select account…")}</option>{people.map(user=><option key={user.id} value={user.id}>{user.fullName} · {user.email}</option>)}
           </select></label>}
-          {action==='revoke' && <label>Current assignment<select required value={target} onChange={event=>setTarget(event.target.value)}>
-            <option value="">Select assignment…</option>{revocable.map(t=><option key={t.id} value={t.id}>{name(t.userId)} · {t.kind}</option>)}
+          {action==='revoke' && <label>{tr("Current assignment")}<select required value={target} onChange={event=>setTarget(event.target.value)}>
+            <option value="">{tr("Select assignment…")}</option>{revocable.map(t=><option key={t.id} value={t.id}>{name(t.userId)} · {t.kind}</option>)}
           </select></label>}
-          <label>Reason<input value={reason} onChange={event=>setReason(event.target.value)} required maxLength={500}/></label>
+          <label>{tr("Reason")}<input value={reason} onChange={event=>setReason(event.target.value)} required maxLength={500}/></label>
         </div>
-        {!record.active && <p className="procurement-note">Activate the warehouse record before enabling operations.</p>}
-        <details><summary>Assignment history ({terms.length})</summary><ul className="procurement-items">
+        {!record.active && <p className="procurement-note">{tr("Activate the warehouse record before enabling operations.")}</p>}
+        <details><summary>{tr("Assignment history (")}{terms.length})</summary><ul className="procurement-items">
           {terms.map(t=><li key={t.id}><strong>{name(t.userId)} · {t.kind}</strong>
             <span>{new Date(t.startsAt).toLocaleString()} · {name(t.assignedBy)} · {t.assignmentReason}</span>
-            {t.endsAt && <span>Revoked {new Date(t.endsAt).toLocaleString()} · {name(t.endedBy)} · {t.endReason}</span>}</li>)}
+            {t.endsAt && <span>{tr("Revoked")+" "}{new Date(t.endsAt).toLocaleString()} · {name(t.endedBy)} · {t.endReason}</span>}</li>)}
         </ul></details>
       </>}
-      {error && <p className="error-text" role="alert">{error}</p>}{message && <p role="status">{message}</p>}
-      <div className="modal-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Close</button>
-        <button className="primary-button" disabled={!ready || busy || (action==='status' && !record.operationalActive && (!primary || !record.active))}>{busy ? 'Saving…' : 'Save change'}</button></div>
+      {error && <p className="error-text" role="alert">{localError(error)}</p>}{message && <p role="status">{message}</p>}
+      <div className="modal-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{tr("Close")}</button>
+        <button className="primary-button" disabled={!ready || busy || (action==='status' && !record.operationalActive && (!primary || !record.active))}>{busy ? tr("Saving…") : tr("Save change")}</button></div>
     </form></dialog>
 }

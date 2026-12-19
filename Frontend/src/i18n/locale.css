@@ -1,0 +1,28 @@
+@font-face {font-family:Inter;src:url('../assets/fonts/Inter.ttf') format('truetype');font-weight:100 900;font-style:normal;font-display:swap;}
+@font-face {font-family:Cairo;src:url('../assets/fonts/Cairo.ttf') format('truetype');font-weight:200 1000;font-style:normal;font-display:swap;}
+:root {--app-font:Inter,Arial,sans-serif;--corporate-navy:#142b49;--corporate-steel:#315d87;--corporate-background:#e8eef5;--corporate-white:#fff;}
+:root[dir=rtl] {--app-font:Cairo,Arial,sans-serif;}
+.language-switcher {display:inline-flex;gap:2px;padding:2px;background:#eef2f7;border:1px solid #dce5f0;border-radius:7px;flex:none;align-items:center;}
+.language-switcher button {font-size:12px;font-weight:650;border:0;background:none;color:#315d87;min-height:32px;padding:3px 9px;border-radius:5px;white-space:nowrap;}
+.language-switcher button[aria-pressed=true] {color:white;background:#315d87;}
+.language-switcher button[lang=ar-EG] {font-family:Cairo,Arial,sans-serif;}
+.language-switcher button[lang=en] {font-family:Inter,Arial,sans-serif;}
+.locale-auth-toolbar {display:flex;justify-content:flex-end;width:100%;max-width:430px;margin-inline:auto;margin-block-end:12px;}
+.skip-link {position:fixed;inset-inline-start:10px;inset-block-start:-100px;z-index:100;background:white;color:#142b49;padding:12px;}
+.skip-link:focus {inset-block-start:10px;}
+html[dir=rtl] .sidebar {inset:0 0 0 auto;}
+html[dir=rtl] .main-area {margin-left:0;margin-right:258px;}
+html[dir=rtl] .nav-link,html[dir=rtl] th,html[dir=rtl] .notification-item {text-align:start;}
+html[dir=rtl] .account-menu-panel {right:auto;left:0;}
+html[dir=rtl] .notifications-menu {right:auto;left:38px;}
+html[dir=rtl] .assistant-launcher {right:auto;left:22px;}
+html[dir=rtl] .mobile-close {margin-left:0;margin-inline-start:auto;}
+html[dir=rtl] .nav-group>p,html[dir=rtl] .brand span,html[dir=rtl] h1,html[dir=rtl] h2 {letter-spacing:normal;}
+html[dir=rtl] .phase-e-code-entry,html[dir=rtl] input[name=identifier],html[dir=rtl] input[type=email],html[dir=rtl] input[type=password],html[dir=rtl] input[type=number],html[dir=rtl] input[type=date],html[dir=rtl] input[type=tel] {direction:ltr;text-align:start;}
+html[dir=rtl] .phase-e-code-boxes {direction:ltr;}
+html[dir=rtl] .account-form svg.lucide-arrow-right,html[dir=rtl] .phase-e-auth svg.lucide-arrow-right,html[dir=rtl] .public-page svg.lucide-arrow-right,html[dir=rtl] .sidebar svg.lucide-log-out {transform:scaleX(-1);}
+bdi,[dir=ltr].canonical-value {unicode-bidi:isolate;}
+@media(min-width:901px){html[dir=rtl] .sidebar-collapsed .main-area {margin-right:68px;}}
+@media(max-width:780px){html[dir=rtl] .sidebar {transform:translateX(100%);}html[dir=rtl] .sidebar.sidebar-open {transform:translateX(0);}html[dir=rtl] .main-area {margin-right:0;} .language-switcher button {padding:3px 6px;} .topbar {gap:8px;} .topbar .crumb {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;} }
+@media(max-width:630px){html[dir=rtl] .assistant-launcher {left:12px;}html[dir=rtl] .notifications-menu {left:0;}}
+@media(prefers-reduced-motion:reduce){.page-enter,.sidebar {animation:none!important;transition:none!important;}}

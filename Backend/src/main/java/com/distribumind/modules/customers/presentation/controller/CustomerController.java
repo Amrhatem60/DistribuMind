@@ -22,15 +22,16 @@ public class CustomerController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP','FINANCE','PURCHASING')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP','FINANCE','PURCHASING','SUPER_ADMIN')")
     public Page<CustomerResponse> list(
             @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "false") boolean activeOnly,
             @PageableDefault(size = 20, sort = "name") Pageable pageable) {
-        return service.list(q, pageable);
+        return service.list(q, activeOnly, pageable);
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP','FINANCE','PURCHASING')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SALES_REP','FINANCE','PURCHASING','SUPER_ADMIN')")
     public CustomerResponse get(@PathVariable UUID id) {
         return service.get(id);
     }

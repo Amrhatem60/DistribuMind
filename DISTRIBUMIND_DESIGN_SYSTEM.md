@@ -15,6 +15,36 @@ The [Academic Release V1.0 roadmap](DISTRIBUMIND_ACADEMIC_RELEASE_ROADMAP.md) ap
 
 Use shared navigation, forms, tables, spacing, icons, controls and states across modules. Support Arabic and English, including RTL layout, reading order and directional navigation. Use semantic status colors consistently and pair them with meaningful labels. No separate AI visual identity or unrelated section themes. Validate responsive reflow, contrast, keyboard operation and localized states through the [acceptance plan](DISTRIBUMIND_PHASE3_ACCEPTANCE_TEST_PLAN.md).
 
+## Stage 2 shared component implementation
+
+`Frontend/src/corporate.css` is the Corporate Premium shared presentation layer. It adopts existing workspace component classes so module routes and workflows use one visual contract. Inter and Cairo remain bundled locally and selected by the locale provider. The design scale uses 4, 8, 12, 16, 24 and 32 px spacing, 14 px body text, 24–30 px page titles, 18 px section headings, 40 px standard controls, 32 px compact actions, 7 px surfaces and 5 px controls. The desktop sidebar is 248 px with a 68 px collapsed state; at 900 px the navigation becomes off-canvas. The 60 px header contains navigation, breadcrumb, language, notification and account controls. Workspace surfaces use a subtle single border and minimal shadow, with a stronger shadow for overlays only.
+
+| Semantic state | Foreground | Surface | Use |
+|---|---|---|---|
+| Success | `#176447` | `#E8F4EC` | Completed or positive verified workflow status |
+| Warning | `#835318` | `#FFF3DA` | Review, low stock, conditional uncertainty |
+| Danger | `#A12F35` | `#FBECEE` | Shortage, failure, adverse exposure |
+| Information | `#315D87` | `#E6EFF8` | Active decisions and informational evidence |
+| Neutral | `#536579` | `#EDF1F5` | Unavailable, inactive and ordinary context |
+
+Pair all states with explicit text. Historical and forecast series use solid navy and dashed steel blue. Risk shortage bars and unmet-demand histograms use danger color; ordinary capacity and cost charts use steel blue. Preserve underlying units, source values and nulls. `useReportFormat()` uses the accepted i18n formatting contract for display values and Cairo chart dates. Canonical date inputs and API parameters remain unchanged.
+
+### Reusable component inventory
+
+| Component family | Existing implementation | Shared presentation / interaction |
+|---|---|---|
+| Navigation and account | `app/Shell.jsx`, `LanguageSwitcher` | Compact grouped sidebar, searchable bilingual destinations, mirrored active edge, responsive menu, keyboard Escape and focus restoration, existing authorization |
+| Buttons, controls and filters | `.primary-button`, `.secondary-button`, `.icon-button`, `.bi-primary`, `.bi-secondary`, search and filter classes | Common control height, action hierarchy, focus ring, disabled state and wrap |
+| Master record editor | `ModulePage.jsx` | Localized controls, keyboard-focused dialog, Tab boundary, Escape closes draft; existing save rules |
+| Specialized workflows | Existing procurement, receipt, sales, finance, inventory, delivery and return dialogs | Shared field/control and surface rules; existing approval and validation behavior |
+| Tables and pagination | `.data-table`, `.table-scroll`, report `Table` | Semantic columns, readable row density, alternating rows, labeled scrollable region, numeric alignment and focus |
+| Metrics and summaries | `WorkspacePrimitives`, Dashboard metric groups, report `Metrics`, risk and scenario groups | Shared surfaces, readable hierarchy and localized numbers |
+| Analytical charts | `reportUi.Trend`, ForecastTrend, dashboard, simulation, risk histograms | Locale-aware axes/tooltips, semantic colors, dashed forecast series, uncertainty retained |
+| Loading, empty and error states | `.workspace-empty`, `.bi-empty`, `.chart-skeleton`, `.module-error`, `.workspace-error` | Shared spacing, semantic palette and accessible status labels |
+| Notifications, detail panels | Existing notification and invoice preview components | Shared controls and overlay styling; raw authored content and immutable document unchanged |
+
+The shared design layer covers existing module structure. Transaction-specific wording, full domain localization, progressive workflow redesign and final printable document templates remain subject to later owner approvals.
+
 ## Approved interface patterns
 
 | Surface | Design |

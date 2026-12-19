@@ -22,9 +22,9 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/sales-orders")
-@PreAuthorize("hasAnyRole('MANAGER','SALES_REP','WAREHOUSE','FINANCE','DELIVERY_COORDINATOR')")
+@PreAuthorize("hasAnyRole('MANAGER','SALES_REP','WAREHOUSE','FINANCE','DELIVERY_COORDINATOR','SUPER_ADMIN')")
 public class SalesOrderController {
-    private static final Set<String> GLOBAL_READ = Set.of("ROLE_MANAGER", "ROLE_WAREHOUSE", "ROLE_FINANCE", "ROLE_DELIVERY_COORDINATOR");
+    private static final Set<String> GLOBAL_READ = Set.of("ROLE_MANAGER", "ROLE_WAREHOUSE", "ROLE_FINANCE", "ROLE_DELIVERY_COORDINATOR", "ROLE_SUPER_ADMIN");
     private final SalesOrderService orders;
     private final FulfilmentService fulfilments;
     private final ShipmentService shipments;
@@ -81,7 +81,7 @@ public class SalesOrderController {
     }
 
     @GetMapping("/{id}/credit-exceptions")
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','FINANCE')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','FINANCE','SUPER_ADMIN')")
     public List<CreditExceptionView> creditExceptions(@PathVariable UUID id) {
         return orders.creditExceptions(id);
     }
@@ -141,7 +141,7 @@ public class SalesOrderController {
     public List<Fulfilment> fulfilments(@PathVariable UUID id, Authentication auth) {
         orders.get(id, scoped(auth));
         boolean cost = auth.getAuthorities().stream().anyMatch(authority ->
-                Set.of("ROLE_MANAGER", "ROLE_WAREHOUSE", "ROLE_FINANCE").contains(authority.getAuthority()));
+                Set.of("ROLE_MANAGER", "ROLE_WAREHOUSE", "ROLE_FINANCE", "ROLE_SUPER_ADMIN").contains(authority.getAuthority()));
         return fulfilments.forOrder(id, cost);
     }
 

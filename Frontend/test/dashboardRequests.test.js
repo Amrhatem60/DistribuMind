@@ -34,3 +34,12 @@ test('bounded calendar charts fill inactive dates without fabricating a series f
     {date:'2026-01-01',value:0},{date:'2026-01-02',value:5},{date:'2026-01-03',value:0},
   ])
 })
+
+test('missing contribution on an observed invoice date stays unavailable', () => {
+  assert.deepEqual(fillReportingDates([{date:'2026-01-02',net:100,contribution:null}],
+    ['net','contribution'],'2026-01-01','2026-01-03'), [
+    {date:'2026-01-01',net:0,contribution:0},
+    {date:'2026-01-02',net:100,contribution:null},
+    {date:'2026-01-03',net:0,contribution:0},
+  ])
+})

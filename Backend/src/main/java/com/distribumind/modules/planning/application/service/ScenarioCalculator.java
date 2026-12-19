@@ -82,24 +82,12 @@ public class ScenarioCalculator {
         requireFields(inputs, "productId", "newUnitPrice", "volumeChangePercent");
         BigDecimal price = number(inputs, "newUnitPrice");
         BigDecimal change = number(inputs, "volumeChangePercent", new BigDecimal("-100"), HUNDRED.multiply(BigDecimal.TEN));
-        var snapshot = jdbc.queryForMap("""
-                SELECT COALESCE(SUM(item.quantity), 0) AS units, COALESCE(SUM(item.line_total), 0) AS revenue,
-                    SUM(CASE WHEN op.id IS NOT NULL THEN -op.carrying_value_delta * item.quantity / issued.quantity
-                        ELSE ROUND(item.quantity * issued.unit_cost, 2) END) AS cost,
-                    COUNT(*) FILTER (WHERE CASE WHEN op.id IS NOT NULL THEN op.carrying_value_delta IS NULL
-                        ELSE issued.unit_cost IS NULL END) AS lines_without_cost
-                FROM invoice_items item JOIN invoices invoice ON invoice.id = item.invoice_id
-                LEFT JOIN fulfilment_items issued ON issued.id = item.fulfilment_item_id
-                LEFT JOIN inventory_operations op ON op.id=issued.inventory_operation_id
-                WHERE item.product_id = ? AND invoice.issue_date BETWEEN ? AND ?
-                  AND invoice.status IN ('ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'OVERDUE')
-                """, id(inputs, "productId"), period.from(), period.to());
+        var snapshot = salesSnapshot(period, id(inputs, "productId"), null);
         BigDecimal sold = decimal(snapshot.get("units"));
-        if (sold.signum() == 0) throw new ConflictException("The selected product has no issued sales in the baseline period");
         BigDecimal revenue = decimal(snapshot.get("revenue"));
         BigDecimal newVolume = sold.multiply(BigDecimal.ONE.add(change.movePointLeft(2)));
         BigDecimal newRevenue = price.multiply(newVolume);
-        BigDecimal cost = decimal(snapshot.get("lines_without_cost")).signum() == 0 ? decimal(snapshot.get("cost")) : null;
+        BigDecimal cost = recordedCost(snapshot);
         BigDecimal newCost = cost == null ? null : cost.multiply(newVolume).divide(sold, 8, RoundingMode.HALF_UP);
         return outcome(period, snapshot, List.of(
                 metric("Unit volume", "units", sold, newVolume), metric("Invoiced revenue", "EGP", revenue, newRevenue),
@@ -107,6 +95,31 @@ public class ScenarioCalculator {
                         newCost == null ? null : newRevenue.subtract(newCost))),
                 List.of("Volume change is supplied by the user. Unit fulfilment cost is held at the baseline average."),
                 List.of("Amounts exclude tax, delivery allocations and return credits. Missing cost suppresses gross profit."));
+    }
+
+    Map<String, Object> salesSnapshot(Period period, UUID product, UUID site) {
+        var snapshot = jdbc.queryForMap("""
+                SELECT COALESCE(SUM(item.quantity), 0) AS units, COALESCE(SUM(item.line_total), 0) AS revenue,
+                    SUM(CASE WHEN op.id IS NOT NULL THEN -op.carrying_value_delta * item.quantity / issued.quantity
+                        ELSE ROUND(item.quantity * issued.unit_cost, 2) END) AS cost,
+                    COUNT(*) FILTER (WHERE CASE WHEN op.id IS NOT NULL THEN op.carrying_value_delta IS NULL
+                        ELSE issued.unit_cost IS NULL END) AS lines_without_cost
+                FROM invoice_items item JOIN invoices invoice ON invoice.id = item.invoice_id
+                LEFT JOIN sales_orders sale ON sale.id = invoice.sales_order_id
+                LEFT JOIN fulfilment_items issued ON issued.id = item.fulfilment_item_id
+                LEFT JOIN inventory_operations op ON op.id=issued.inventory_operation_id
+                WHERE item.product_id = ? AND invoice.issue_date BETWEEN ? AND ?
+                  AND (CAST(? AS uuid) IS NULL OR sale.warehouse_id = ?)
+                  AND invoice.status IN ('ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'OVERDUE')
+                """, product, period.from(), period.to(), site, site);
+        if (decimal(snapshot.get("units")).signum() == 0) {
+            throw new ConflictException("The selected product has no issued sales in the baseline period");
+        }
+        return snapshot;
+    }
+
+    static BigDecimal recordedCost(Map<String, Object> snapshot) {
+        return decimal(snapshot.get("lines_without_cost")).signum() == 0 ? decimal(snapshot.get("cost")) : null;
     }
 
     private Calculation purchase(Period period, Map<String, Object> inputs) {
@@ -212,7 +225,7 @@ public class ScenarioCalculator {
         return new Calculation(snapshot, metrics, assumptions, limitations);
     }
 
-    private Metric metric(String name, String unit, BigDecimal baseline, BigDecimal proposed) {
+    static Metric metric(String name, String unit, BigDecimal baseline, BigDecimal proposed) {
         baseline = fit(baseline);
         proposed = fit(proposed);
         BigDecimal delta = baseline == null || proposed == null ? null : fit(proposed.subtract(baseline));
@@ -221,7 +234,7 @@ public class ScenarioCalculator {
         return new Metric(name, baseline, proposed, delta, percentage, unit);
     }
 
-    private BigDecimal fit(BigDecimal value) {
+    private static BigDecimal fit(BigDecimal value) {
         if (value == null) return null;
         BigDecimal rounded = value.setScale(4, RoundingMode.HALF_UP);
         if (rounded.precision() > 18) throw new ConflictException("Calculated results exceed the supported range");
@@ -259,7 +272,7 @@ public class ScenarioCalculator {
         return value;
     }
 
-    private BigDecimal decimal(Object value) {
+    static BigDecimal decimal(Object value) {
         return value == null ? null : new BigDecimal(value.toString());
     }
 
