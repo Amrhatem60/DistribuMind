@@ -11,8 +11,9 @@ export function Field({ label, value, onChange, numeric = false, required = true
 }
 
 function Select({ label, options, value, onChange }) {
+  const {t:localizeUi}=useI18n('biSuite')
   return <select aria-label={label} value={value} required onChange={event => onChange(event.target.value)}>
-    <option value="">Choose…</option>
+    <option value="">{localizeUi("Choose…")}</option>
     {options.map(option => <option key={option} value={option}>{option}</option>)}
   </select>
 }
@@ -21,15 +22,15 @@ function EditorTable({ title, headers, rows, add, remove, noun, limit, render })
   const {t:bt}=useI18n('biSuite')
   return <section className="or-editor">
     <header><h3>{bt(title)}</h3><button type="button" className="secondary-button small-button"
-      disabled={rows.length >= limit} onClick={add}><Plus size={15} aria-hidden="true" />Add {noun}</button></header>
-    <div className="table-scroll" role="region" aria-label={title} tabIndex={0}>
+      disabled={rows.length >= limit} onClick={add}><Plus size={15} aria-hidden="true" />{bt("Add")+" "}{bt(noun)}</button></header>
+    <div className="table-scroll" role="region" aria-label={bt(title)} tabIndex={0}>
       <table className="data-table">
         <thead><tr>{headers.map((label, index) => <th scope="col" key={index}>{bt(label)}</th>)}<th scope="col">{bt("Remove")}</th></tr></thead>
         <tbody>{rows.length ? rows.map((row, index) => <tr key={index}>
           {render(row, index)}
           <td><button type="button" className="icon-button" aria-label={`Remove ${noun} ${index + 1}`}
             onClick={() => remove(index)}><Trash2 size={16} aria-hidden="true" /></button></td>
-        </tr>) : <tr><td className="empty-cell" colSpan={headers.length + 1}>{bt("No")+" "}{title.toLowerCase()} added.</td></tr>}</tbody>
+        </tr>) : <tr><td className="empty-cell" colSpan={headers.length + 1}>{bt("No")+" "}{title.toLowerCase()}{" "+bt("added.")}</td></tr>}</tbody>
       </table>
     </div>
   </section>
@@ -52,8 +53,8 @@ export function LinearEditor({ scenario, change, advanced=false }) {
   const {t:bt}=useI18n('biSuite')
   const { variables, constraints, compare } = scenario
   return <>
-    <p className="or-hint">Blank bounds are open. Enter zero for an unused variable in a constraint or baseline.</p>
-    <EditorTable title={advanced?bt("Decision variables"):'Products or activities'} rows={variables} noun={advanced?'variable':'product'} limit={120}
+    <p className="or-hint">{bt("Blank bounds are open. Enter zero for an unused variable in a constraint or baseline.")}</p>
+    <EditorTable title={advanced?bt("Decision variables"):bt("Products or activities")} rows={variables} noun={advanced?'variable':'product'} limit={120}
       headers={['Name',advanced?'Objective coefficient':scenario.goal==='MAXIMIZE'?'Unit contribution':'Unit cost',
         advanced?'Lower bound':'Minimum quantity',advanced?'Upper bound':'Maximum quantity',advanced?'Domain':'Quantity type', ...(compare ? ['Baseline quantity'] : [])]}
       add={() => change({ variables: [...variables, variableRow()],
@@ -69,12 +70,12 @@ export function LinearEditor({ scenario, change, advanced=false }) {
           <Cell row={row} index={index} field="upper" label="Variable upper bound" required={false} update={update} />
           <td><select aria-label={`Variable domain ${index + 1}`} value={row.integer ? 'whole' : 'continuous'}
             onChange={event => update({ ...row, integer: event.target.value === 'whole' })}>
-            <option value="continuous">Continuous</option><option value="whole">Integer</option>
+            <option value="continuous">{bt("Continuous")}</option><option value="whole">{bt("Integer")}</option>
           </select></td>
           {compare && <Cell row={row} index={index} field="baseline" label="Variable baseline quantity" update={update} />}
         </>
       }} />
-    <EditorTable title={advanced?'Constraints':'Resource requirements and limits'} rows={constraints} noun={advanced?'constraint':'resource'} limit={80}
+    <EditorTable title={advanced?'Constraints':bt("Resource requirements and limits")} rows={constraints} noun={advanced?'constraint':'resource'} limit={80}
       headers={[advanced?'Constraint':'Resource', ...variables.map((row, index) => row.name || `Product ${index + 1}`),
         advanced?'Lower bound':'Minimum use',advanced?'Upper bound':'Available capacity']}
       add={() => change({ constraints: [...constraints, constraintRow(variables.length)] })}
@@ -115,8 +116,7 @@ export function AllocationEditor({ scenario, change }) {
             update={value => change({ [key]: replace(scenario[key], index, value) })} />
         </>} />)}
     </div>
-    <p className="or-hint">List each eligible pair with an explicit unit cost.
-      {scenario.compare && ' Enter zero for unused lanes in the baseline.'}</p>
+    <p className="or-hint">{bt("List each eligible pair with an explicit unit cost.")+" "}{scenario.compare && ' Enter zero for unused lanes in the baseline.'}</p>
     <EditorTable title={lanes} rows={scenario.routes} noun="lane" limit={120}
       headers={['Label', 'Source', 'Demand', 'Unit cost', ...(scenario.compare ? ['Baseline quantity'] : [])]}
       add={() => change({ routes: [...scenario.routes, routeRow()] })}
@@ -144,7 +144,7 @@ export function EoqEditor({ scenario, change }) {
     ...(scenario.compare ? [['baselineQuantity', 'Baseline order quantity']] : []),
   ]
   return <>
-    <p className="or-hint">Use the same currency for both costs and the same quantity unit for demand and holding cost.</p>
+    <p className="or-hint">{bt("Use the same currency for both costs and the same quantity unit for demand and holding cost.")}</p>
     <div className="or-fields">{fields.map(([key, label]) => <label key={key}>{bt(label)}
       <Field label={label} numeric value={scenario[key]} onChange={value => change({ [key]: value })} />
     </label>)}</div>

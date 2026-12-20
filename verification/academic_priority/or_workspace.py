@@ -232,7 +232,10 @@ def main(phase=None):
         DB_PORT, API_PORT, UI_PORT, CHROME_PORT = 55490, 18890, 15890, 19890
         API, UI = f"http://{HOST}:{API_PORT}", f"http://{HOST}:{UI_PORT}"
 
-    require(ROOT.name == "DistribuMind-Priority", "Run this script from the academic priority worktree")
+    require(ROOT.name == "DistribuMind-Priority" or
+            (ROOT.name == "DistribuMind-Next" and getattr(phase,"STAGE_ONE_ISOLATED",False)
+             and (DB_PORT,API_PORT,UI_PORT,CHROME_PORT)==(55506,18906,15906,19906)),
+            "Run from the authorized isolated verification worktree")
     pointer = getattr(phase, "BUILD_POINTER", "phase-e-build.txt") if phase else "current-run.txt"
     build = Path((ARTIFACTS / pointer).read_text(encoding="utf-8-sig").strip()).resolve(strict=True)
     require(build.is_relative_to(ARTIFACTS.resolve()), "Build must be inside priority artifacts")

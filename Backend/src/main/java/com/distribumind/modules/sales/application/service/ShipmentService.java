@@ -160,7 +160,8 @@ public class ShipmentService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordOutcome(UUID id, boolean delivered) {
-        access.lockActiveRole("DELIVERY");
+        access.lockActiveRole(access.hasRole("SUPER_ADMIN") ? "SUPER_ADMIN" : "DELIVERY");
+        if (!shipments.assignedOutcomeActor(id, access.actor())) throw WarehouseAccess.missing();
         var shipment = get(id);
         requireStatus(shipment, "DISPATCHED");
         shipments.transition(id, delivered ? "DELIVERED" : "FAILED_HELD", delivered ? access.actor() : null);

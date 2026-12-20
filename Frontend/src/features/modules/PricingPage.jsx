@@ -6,7 +6,7 @@ import { apiRequest, listAllPages } from '../../services/api'
 export function PricingPage() {
   const {t:tr,error:localError,date}=useI18n('operations')
   const roles = useOutletContext()?.roles || []
-  const manager = roles.includes('MANAGER')
+  const manager = roles.some(role => ['MANAGER','SUPER_ADMIN'].includes(role))
   const allowed = roles.some(role => ['MANAGER', 'PURCHASING', 'SALES_REP', 'FINANCE', 'SUPER_ADMIN'].includes(role))
   const [lists, setLists] = useState(null)
   const [products, setProducts] = useState([])

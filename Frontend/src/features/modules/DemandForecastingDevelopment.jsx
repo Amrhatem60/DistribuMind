@@ -1,3 +1,4 @@
+import { managesDecisions, mayForecast } from '../../services/capabilities'
 import { useI18n } from '../../i18n/LocaleProvider'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
@@ -96,7 +97,7 @@ function ConfidenceNotice({ result }) {
   if (result.confidence !== 'LIMITED') return null
   return <aside className="forecast-notice" role="note">
     <strong>{result.status === 'LIMITED_BASELINE' ? bt("Limited-confidence baseline") : bt("Limited confidence")}</strong>
-    <span>{result.confidenceReasons.join(' ')}</span>
+    <span>{result.confidenceReasons.map(reason=>bt(reason)).join(' ')}</span>
   </aside>
 }
 
@@ -114,12 +115,12 @@ function Overview({ product, result, target, warehouses, inventory }) {
       ['Projected shortage', amount(plan?.shortage,product.unit)],
       ['Projected remaining inventory', amount(plan?.remainingAfterHorizon,product.unit)],
       ['Replenishment estimate', amount(plan?.replenishment,product.unit)],
-      ['Selected model', result.selectedModel || 'Unavailable'],
+      ['Selected model', t(result.selectedModel || 'Unavailable')],
       ['Forecast confidence', t(status)],
     ]} />
     {plan?.shortage>0&&<p className="forecast-notice" role="status">{t('Review replenishment using the current stock, confirmed commitments and authorized incoming quantities in Inventory Planning.')}</p>}
     <ConfidenceNotice result={result} />
-    {result.status === 'INSUFFICIENT_DATA' && <p role="status" className="forecast-notice">{result.reason}</p>}
+    {result.status === 'INSUFFICIENT_DATA' && <p role="status" className="forecast-notice">{t(result.reason)}</p>}
     <div className="forecast-period">
       <span><strong>{t("History")}</strong> {result.history[0]?.date}{" "+t("to")+" "}{result.history.at(-1)?.through}</span>
       {firstFuture && <span><strong>{t("Forecast")}</strong> {firstFuture}{" "+t("to")+" "}{result.forecast.at(-1).through}</span>}
@@ -127,7 +128,7 @@ function Overview({ product, result, target, warehouses, inventory }) {
     <ForecastTrend rows={forecastChart(result.history, result.forecast)} boundary={firstFuture} />
     {result.inventoryPlan && <p className="forecast-summary">{" "+t("At current available stock, this scenario projects a shortage of")+" "}{amount(result.inventoryPlan.shortage, product.unit)}
       {' '}{t("and")+" "}{amount(result.inventoryPlan.remainingAfterHorizon, product.unit)}{" "+t("remaining at the horizon.")+" "}</p>}
-    <p className="forecast-summary">{target}{" "+t("in")+" "}{product.unit}. {result.intervals}</p>
+    <p className="forecast-summary">{t(target)}{" "+t("in")+" "}{product.unit}. {t(result.intervals)}</p>
     {!!result.forecast.length && <details><summary>{t("Forecast quantities by date")}</summary>
       <Table columns={['From', 'Through', 'Expected quantity']} rows={result.forecast.map(point =>
         [point.date, point.date, point.through, amount(point.quantity, product.unit)])} />
@@ -138,7 +139,7 @@ function Overview({ product, result, target, warehouses, inventory }) {
 function InventoryPlan({ inventory, stockAsOf, result, eoq, product, commitments, assumptions }) {
   const {t:bt}=useI18n('biSuite')
   const { money, qty, amount } = useReportFormat()
-  const manager=useOutletContext()?.roles?.includes('MANAGER')
+  const manager=managesDecisions(useOutletContext()?.roles || [])
   const unit = product.unit
   const plan = result.inventoryPlan
   const coverage = plan?.stockCoverageDays == null
@@ -157,9 +158,7 @@ function InventoryPlan({ inventory, stockAsOf, result, eoq, product, commitments
       ]} />
       <ComparisonBars items={[['Available inventory',inventory.available],['Expected issues',result.total],
         ['Projected remaining',plan?.remainingAfterHorizon],['Shortage',plan?.shortage]]} unit={unit}/>
-      <p className="forecast-summary">{bt("On hand")+" "}{amount(inventory.onHand, unit)}{" "+bt("· Reserved")+" "}{amount(inventory.reserved, unit)}.
-        Available = on hand − reserved. Shortage = max(0, expected issues − available).
-        Projected remaining = max(0, available − expected issues). Held and in-transit units are outside available stock.</p>
+      <p className="forecast-summary">{bt("On hand")+" "}{amount(inventory.onHand, unit)}{" "+bt("· Reserved")+" "}{amount(inventory.reserved, unit)}{bt(". Available = on hand − reserved. Shortage = max(0, expected issues − available). Projected remaining = max(0, available − expected issues). Held and in-transit units are outside available stock.")}</p>
     </Panel>
     <Panel title={bt("Confirmed demand and authorized supply")} detail={bt("Current commitments shown alongside the forecast.")}>
       <Metrics items={[
@@ -169,8 +168,7 @@ function InventoryPlan({ inventory, stockAsOf, result, eoq, product, commitments
         ['Authorized incoming quantity', amount(commitments?.authorizedIncoming, unit)],
         ['Dated in the current horizon', amount(commitments?.datedThroughHorizon, unit)],
       ]} />
-      <p>Outstanding = ordered less fulfilled for confirmed and partially fulfilled orders. Incoming counts remaining approved receiving authority.
-        Proposed purchase orders are excluded. Review commitments and arrival dates before placing an order.</p>
+      <p>{bt("Outstanding = ordered less fulfilled for confirmed and partially fulfilled orders. Incoming counts remaining approved receiving authority. Proposed purchase orders are excluded. Review commitments and arrival dates before placing an order.")}</p>
     </Panel>
     <Panel title={bt("Reorder point and EOQ")}
       detail={`Assumptions · Lead time ${assumptions.leadTimeDays ? assumptions.leadTimeDays + ' days' : 'unavailable'} · Service level ${assumptions.serviceLevel ? assumptions.serviceLevel + '%' : 'unavailable'}.`}>
@@ -221,31 +219,29 @@ function Evaluation({ result }) {
       {comparison && <p>{comparison.folds}{" "+bt("rolling origins ·")+" "}{result.evaluationStepDays}{bt("-day evaluation per origin ·")+" "}{' '}{bt("First train")+" "}{comparison.trainFrom}{" "+bt("to")+" "}{comparison.firstTrainThrough}{" "+bt("· Evaluate")+" "}{comparison.testFrom}{" "+bt("to")+" "}{comparison.testThrough}.</p>}
       <Table columns={['Model', 'MAE', 'RMSE', 'WAPE', 'MAPE', 'Horizon MAE']} empty="No comparable held-out results for this history."
         rows={result.models.map(model => [model.name,
-          model.name === result.selectedModel ? <strong>{model.name}{" "+bt("· Selected")}</strong> : model.name,
+          model.name === result.selectedModel ? <strong>{bt(model.name)}{" "+bt("· Selected")}</strong> : bt(model.name),
           qty(model.mae), qty(model.rmse), pct(model.wape), pct(model.mape), qty(model.horizonMae)])} />
       {!!result.models.some(model=>model.mae!=null)&&<div className="forecast-model-chart" role="img" aria-label={bt("Rolling-origin mean absolute error by model")}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={result.models.filter(model=>model.mae!=null)} layout="vertical" margin={{left:12,right:12}}>
-            <CartesianGrid horizontal={false} stroke="#e2e8f0"/><XAxis type="number" tickFormatter={qty}/><YAxis type="category" dataKey="name" width={112} tick={{fontSize:11}}/>
+            <CartesianGrid horizontal={false} stroke="#e2e8f0"/><XAxis type="number" tickFormatter={qty}/><YAxis type="category" dataKey="name" tickFormatter={bt} width={112} tick={{fontSize:11}}/>
             <Tooltip formatter={qty}/><Bar dataKey="mae" name="MAE" fill="#315d87" isAnimationActive={false}/>
           </BarChart>
         </ResponsiveContainer>
       </div>}
       {!!result.modelEligibility?.some(model => model.reason) && <details open><summary>{bt("Ineligible models")}</summary>
         <ul className="forecast-limitations">{result.modelEligibility.filter(model => model.reason).map(model =>
-          <li key={model.name}><strong>{model.name}</strong> · {model.reason}</li>)}</ul>
+          <li key={model.name}><strong>{bt(model.name)}</strong> · {bt(model.reason)}</li>)}</ul>
       </details>}
     </Panel>
-    <Panel title={bt("Backtest predictions")} detail={comparison ? `${comparison.name} · ${selected ? 'Selected model' : 'Naive reference'}` : null}>
+    <Panel title={bt("Backtest predictions")} detail={comparison ? `${bt(comparison.name)} · ${bt(selected ? 'Selected model' : 'Naive reference')}` : null}>
       <ForecastTrend rows={comparison?.backtest || []} historical="Actual issues" projected="Held-out prediction" />
       {result.holdout && <p className="forecast-audit">{bt("Separate final holdout")+" "}{result.holdout.testFrom}{" "+bt("to")+" "}{result.holdout.testThrough}
         {' '}{bt("· MAE")+" "}{qty(result.holdout.mae)}{" "+bt("· Horizon WAPE")+" "}{pct(result.holdout.horizonWape)}.</p>}
       {comparison && !result.holdout && <p className="forecast-summary">{bt("History supports rolling evaluation only. There is no separate final audit block.")}</p>}
       <details><summary>{bt("Mathematical methods and metric definitions")}</summary>
-        <dl className="forecast-methods">{methods.map(([name, explanation]) => <div key={name}><dt>{name}</dt><dd>{explanation}</dd></div>)}</dl>
-        <p>MAE averages absolute errors. RMSE takes the square root of mean squared error.
-          WAPE divides absolute error by total observed units. MAPE averages per-period percentage errors;
-          any zero actual makes MAPE unavailable. Horizon MAE compares demand totals per test window.</p>
+        <dl className="forecast-methods">{methods.map(([name, explanation]) => <div key={name}><dt>{bt(name)}</dt><dd>{bt(explanation)}</dd></div>)}</dl>
+        <p>{bt("MAE averages absolute errors. RMSE takes the square root of mean squared error. WAPE divides absolute error by total observed units. MAPE averages per-period percentage errors; any zero actual makes MAPE unavailable. Horizon MAE compares demand totals per test window.")}</p>
       </details>
     </Panel>
   </div>
@@ -316,7 +312,7 @@ export default function DemandForecasting() {
   const {t}=useReportFormat()
   const user = useOutletContext()
   const [params] = useSearchParams()
-  const allowed = user?.roles?.some(role => role === 'MANAGER' || role === 'PURCHASING')
+  const allowed = mayForecast(user?.roles || [])
   const [options, setOptions] = useState(null)
   const [form, setForm] = useState(inputTemplate)
   const [error, setError] = useState('')
@@ -375,7 +371,7 @@ export default function DemandForecasting() {
   return <main className="bi forecast-workspace" aria-labelledby="forecast-title">
     <header className="bi-header"><h1 id="forecast-title">{t('Demand Forecasting')}</h1>
       <p>{t("Forecast recorded issues and compare inventory exposure.")}</p></header>
-    {error && <p role="alert" className="bi-error">{error}</p>}
+    {error && <p role="alert" className="bi-error">{t(error)}</p>}
     {!options && !error && <p role="status" className="bi-state">{t("Loading authorized products and warehouses…")}</p>}
     {options && (!options.products.length || !options.warehouses.length ? <p className="bi-empty">{" "+t("No active products or authorized warehouses are available.")}</p> :
       <ForecastConfiguration {...{ form, options, update, submit, busy }} />)}

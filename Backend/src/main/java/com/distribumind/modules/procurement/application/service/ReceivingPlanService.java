@@ -111,8 +111,8 @@ public class ReceivingPlanService {
         if (close && (!request.allocations().isEmpty() || request.defaultWarehouseId()!=null)) {
             throw new ConflictException("A close request cannot grant receiving allocations");
         }
-        if (close) orderSites(po.getId()).forEach(site -> access.requireOperation(site,"PURCHASING"));
-        rows.stream().map(Allocation::warehouseId).distinct().sorted().forEach(w -> access.requireOperation(w,"PURCHASING"));
+        if (close) orderSites(po.getId()).forEach(site -> access.requireCompanyOperation(site,"PURCHASING"));
+        rows.stream().map(Allocation::warehouseId).distinct().sorted().forEach(w -> access.requireCompanyOperation(w,"PURCHASING"));
         UUID id = UUID.randomUUID();
         jdbc.update("UPDATE receiving_plans SET state='SUPERSEDED' WHERE purchase_order_id=? AND state='PROPOSED'",orderId);
         jdbc.update("""
@@ -231,7 +231,16 @@ public class ReceivingPlanService {
             access.requireCommercialSite(site);
             if (!Boolean.TRUE.equals(jdbc.queryForObject("""
                     SELECT EXISTS (SELECT 1 FROM current_warehouse_assignments WHERE user_id=? AND warehouse_id=?)
-                    """,Boolean.class,proposal.requester(),site))) throw new ConflictException("Purchasing assignment changed. A new proposal is required.");
+                        OR EXISTS (
+                            SELECT 1 FROM operation_reviews review
+                            JOIN users u ON u.id=review.requester AND u.is_active
+                            JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+                            WHERE review.operation='RECEIVING_PLAN' AND review.record_id=?
+                              AND review.requester=? AND review.requester_role='SUPER_ADMIN'
+                              AND r.name='SUPER_ADMIN')
+                    """,Boolean.class,proposal.requester(),site,revision,proposal.requester()))) {
+                throw new ConflictException("Purchasing assignment changed. A new proposal is required.");
+            }
         }
         reviews.approve("RECEIVING_PLAN",revision,"MANAGER",rows);
         jdbc.update("UPDATE receiving_plans SET state='SUPERSEDED' WHERE purchase_order_id=? AND state='ACTIVE'",po.getId());
@@ -339,10 +348,10 @@ public class ReceivingPlanService {
                 SELECT a.order_item_id,a.warehouse_id,a.remaining FROM receiving_allocation_balances a
                 JOIN receiving_plans p ON p.id=a.plan_id
                 JOIN purchase_orders po ON po.id=p.purchase_order_id
-                WHERE p.purchase_order_id=? AND p.state='ACTIVE' AND a.remaining>0 AND po.status IN ('APPROVED','PARTIALLY_RECEIVED') AND EXISTS
-                (SELECT 1 FROM current_warehouse_assignments m WHERE m.user_id=? AND m.warehouse_id=a.warehouse_id)
+                WHERE p.purchase_order_id=? AND p.state='ACTIVE' AND a.remaining>0 AND po.status IN ('APPROVED','PARTIALLY_RECEIVED') AND (? OR EXISTS
+                (SELECT 1 FROM current_warehouse_assignments m WHERE m.user_id=? AND m.warehouse_id=a.warehouse_id))
                 ORDER BY a.order_item_id,a.warehouse_id
-                """,(rs,i)->new Balance(rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getBigDecimal(3)),order,access.actor());
+                """,(rs,i)->new Balance(rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getBigDecimal(3)),order,access.hasRole("SUPER_ADMIN"),access.actor());
     }
 
     private PurchaseOrder lock(UUID order) {

@@ -58,7 +58,7 @@ export default function IntelligencePage() {
       <button className="bi-primary">{bt("Apply filters")}</button>
     </form>}
     {active < 3 && !current && <p role="status" className="bi-state">{bt("Loading authorized ERP records…")}</p>}
-    {active < 3 && current?.error && <p role="alert" className="bi-error">{current.error}</p>}
+    {active < 3 && current?.error && <p role="alert" className="bi-error">{bt(current.error)}</p>}
     {active < 3 && current?.data && <>
       <p className="bi-period">{bt("Activity from")+" "}{current.data.from}{" "+bt("through")+" "}{current.data.to}{bt(". Current balances as of")+" "}{current.data.asOf}{" "+bt("(Cairo).")}</p>
       {active === 0 && <BusinessReport data={current.data} filters={request.filters} />}

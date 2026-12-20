@@ -24,10 +24,10 @@ public class AdvancedProcurementService {
     private final JdbcTemplate jdbc;
     public AdvancedProcurementService(OptimizationService optimizer,JdbcTemplate jdbc){this.optimizer=optimizer;this.jdbc=jdbc;}
 
-    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN')")
     public EoqResult eoq(EoqRequest request){return ConstrainedEoq.calculate(request);}
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public PurchaseResult purchase(PurchaseRequest r) {
         require(r!=null,"Enter purchase assumptions.");
         rows(r.products(),1,8,"products"); rows(r.offers(),1,20,"offers");
@@ -98,7 +98,7 @@ public class AdvancedProcurementService {
                 "Budget covers modeled purchase, transport and fixed charges. Payment terms are context; no invented financing cost or supplier reliability."));
     }
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public PeriodResult periods(PeriodRequest r){
         require(r!=null,"Enter period assumptions.");label(r.unit(),"Unit");rows(r.periods(),1,13,"periods");
         require(r.leadPeriods()>=0&&r.leadPeriods()<=r.periods().size(),"Lead time must be a whole number of periods within the horizon.");
@@ -160,7 +160,7 @@ public class AdvancedProcurementService {
                 "Budget includes placed orders and fixed charges. Holding cost applies to ending inventory; orders unable to arrive within the horizon are excluded."));
     }
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public RebalanceResult rebalance(RebalanceRequest r){
         require(r!=null,"Enter rebalancing assumptions.");label(r.unit(),"Unit");
         rows(r.sites(),2,12,"sites");rows(r.lanes(),1,24,"lanes");
@@ -222,7 +222,7 @@ public class AdvancedProcurementService {
         return new RebalanceResult(second,transfers,balances,covered,balances.stream().map(SiteBalance::remainingShortage).reduce(ZERO,BigDecimal::add),baselineShortage,notes);
     }
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public RebalanceResult rebalanceErp(ErpRebalanceRequest request){
         require(request!=null&&request.productId()!=null,"Choose an active product.");
@@ -245,7 +245,7 @@ public class AdvancedProcurementService {
         return new RebalanceResult(result.solver(),result.transfers(),result.balances(),result.coveredShortage(),result.remainingShortage(),result.baselineShortage(),notes);
     }
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     @Transactional(readOnly=true)
     public Context context(UUID product){
         var base=jdbc.query("""

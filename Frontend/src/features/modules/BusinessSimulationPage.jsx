@@ -361,7 +361,7 @@ export function BusinessSimulationPage() {
         </div>
       </fieldset>
     </form>
-    {error && <p className="module-error" role="alert">{error}</p>}
+    {error && <p className="module-error" role="alert">{bt(error)}</p>}
     {response && !current && <p role="status" className="sim-confidence">{bt("Assumptions changed. Compare again to refresh the results.")}</p>}
     {current && <Results result={current.result} savedName={current.name}/>}
     <section className="sim-card"><h2>{bt("Saved comparisons")}</h2>

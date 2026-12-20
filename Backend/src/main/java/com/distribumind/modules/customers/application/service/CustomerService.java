@@ -166,7 +166,7 @@ public class CustomerService {
         Set<String> roles = auth.getAuthorities().stream()
                 .map(authority -> authority.getAuthority())
                 .collect(java.util.stream.Collectors.toSet());
-        return roles.contains("ROLE_SALES_REP") && !roles.contains("ROLE_MANAGER");
+        return roles.contains("ROLE_SALES_REP") && !roles.contains("ROLE_MANAGER") && !roles.contains("ROLE_SUPER_ADMIN");
     }
 
     private Customer lock(UUID id) {

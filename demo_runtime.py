@@ -15,7 +15,9 @@ DEMO_ROOT = ROOT / "artifacts" / "academic-demo"
 RUNTIME = DEMO_ROOT / "runtime"
 PGDATA = DEMO_ROOT / "postgresql"
 LOGS = DEMO_ROOT / "logs"
-PG_BIN = ROOT / "artifacts" / "academic-priority" / "dependencies" / "pg16" / "pgsql" / "bin"
+PG_BIN = Path(os.environ["DISTRIBUMIND_PG_BIN"]).resolve() if os.environ.get("DISTRIBUMIND_PG_BIN") else (
+    ROOT.parent / "DistribuMind-Priority" / "artifacts" / "academic-priority" / "dependencies" / "pg16" / "pgsql" / "bin"
+)
 JAR = ROOT / "Backend" / "target" / "distribumind-backend-0.1.0.jar"
 FRONTEND_DIST = DEMO_ROOT / "frontend-dist"
 CONFIG = RUNTIME / "config.json"
@@ -24,10 +26,10 @@ RELEASE_POINTER = RUNTIME / "release-build.txt"
 HOST = "127.0.0.1"
 DB_NAME = "academic_demo"
 DB_USER = "academic_demo"
-DB_PORT = 55492
-API_PORT = 18892
-UI_PORT = 15892
-AI_PORT = 18092
+DB_PORT = 55507
+API_PORT = 18907
+UI_PORT = 15907
+AI_PORT = 18108
 
 
 def ensure_dir(path):
@@ -56,32 +58,14 @@ def release_paths():
     if not RELEASE_POINTER.is_file():
         return JAR, FRONTEND_DIST
     release = Path(RELEASE_POINTER.read_text(encoding="utf-8-sig").strip()).resolve(strict=True)
-    if not release.is_relative_to((ROOT / "artifacts/academic-priority").resolve()) or not release.name.startswith("final-build-"):
+    if not release.is_relative_to((ROOT / "artifacts/academic-priority").resolve()) or not release.name == "next-demo-build":
         raise RuntimeError("Invalid academic release artifact pointer.")
     return release / "target/distribumind-backend-0.1.0.jar", release / "frontend-dist-demo"
 
 
 def ai_configuration(config):
-    sys.path.insert(0, str(ROOT / "AI-Service"))
-    try:
-        from preflight_ai_config import effective_config, ENV_FILE, is_placeholder, parse_bool
-        values = effective_config(ENV_FILE)
-    finally:
-        sys.path.pop(0)
-    mock = parse_bool("AI_MOCK_MODE", values["AI_MOCK_MODE"])
-    if mock is None:
-        raise RuntimeError("AI_MOCK_MODE must be true or false. Run the AI configuration preflight.")
-    token = values["AI_SERVICE_TOKEN"]
-    if mock and is_placeholder("AI_SERVICE_TOKEN", token):
-        token = config_value(config, "ai_service_token")
-    if not mock and any(is_placeholder(key, values[key]) for key in
-                        ("AI_SERVICE_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL")):
-        raise RuntimeError("Real Anthropic mode requires a configured key, model, and service token. Run the AI preflight.")
-    return {
-        "AI_MOCK_MODE": "true" if mock else "false", "AI_SERVICE_TOKEN": token,
-        "ANTHROPIC_API_KEY": "" if mock else values["ANTHROPIC_API_KEY"],
-        "ANTHROPIC_MODEL": "" if mock else values["ANTHROPIC_MODEL"],
-    }
+    return {"AI_MOCK_MODE": "true", "AI_SERVICE_TOKEN": config_value(config, "ai_service_token"),
+            "ANTHROPIC_API_KEY": "", "ANTHROPIC_MODEL": ""}
 
 
 def config_value(config, key):
@@ -162,7 +146,7 @@ def start_database(config):
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"PostgreSQL start failed. See {LOGS / 'postgres.log'}")
-        if port_in_use(DB_PORT):
+        if port_in_use(DB_PORT) and run_pg("pg_isready", config, "-h", HOST, "-p", str(DB_PORT), "-U", DB_USER, "-d", "postgres", check=False).returncode == 0:
             break
         time.sleep(0.25)
     else:
@@ -280,6 +264,7 @@ def start_backend(config, ai_env):
         if key.upper().startswith(("DB_", "PG", "SPRING_", "FLYWAY_", "AI_", "JWT_", "SERVER_", "CORS_", "PHASE_E_", "VITE_")):
             env.pop(key, None)
     env.update({
+        "JAVA_TOOL_OPTIONS": "-Xms32m -Xmx512m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC",
         "DB_URL": f"jdbc:postgresql://{HOST}:{DB_PORT}/{DB_NAME}",
         "DB_USERNAME": DB_USER,
         "DB_PASSWORD": config_value(config, "db_password"),
@@ -303,7 +288,7 @@ def start_backend(config, ai_env):
         ], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     write_pid("backend", process)
-    wait_http(f"http://{HOST}:{API_PORT}/actuator/health", 60, "Backend")
+    wait_http(f"http://{HOST}:{API_PORT}/actuator/health", 120, "Backend")
 
 
 def start_ai(ai_env):
@@ -414,34 +399,19 @@ def stop_database(config):
 
 
 def start():
+    if ROOT.name != "DistribuMind-Next" or not (RUNTIME / "source-copy.json").is_file() or not (PGDATA / "PG_VERSION").is_file():
+        raise RuntimeError("The verified Next academic dataset copy is required.")
     config = ensure_config()
     ai_env = ai_configuration(config)
-    init_database(config)
     start_database(config)
-    ensure_database(config)
-    start_backend(config, ai_env)
-
-    seed = ROOT / "verification" / "academic_priority" / "persistent_demo_seed.sql"
     marker = run_pg("psql", config, "-XAtq", "-h", HOST, "-p", str(DB_PORT),
-                    "-U", DB_USER, "-d", DB_NAME, "-v", "ON_ERROR_STOP=1",
-                    "-c",
-                    "SELECT 1 FROM system_settings WHERE key='academic_demo_dataset_v1';")
-    if marker.stdout.strip() != "1":
-        with (LOGS / "seed.log").open("ab") as log:
-            env = os.environ.copy()
-            env["PGPASSWORD"] = config_value(config, "db_password")
-            env["PGCLIENTENCODING"] = "UTF8"
-            result = subprocess.run([
-                str(PG_BIN / "psql.exe"), "-XAt", "-h", HOST, "-p", str(DB_PORT),
-                "-U", DB_USER, "-d", DB_NAME, "-v", "ON_ERROR_STOP=1", "-f", str(seed),
-            ], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=180)
-        if result.returncode:
-            raise RuntimeError(f"Synthetic demo seed failed. See {LOGS / 'seed.log'}")
-
-    enrich_demo()
+                    "-U", DB_USER, "-d", DB_NAME, "-v", "ON_ERROR_STOP=1", "-c",
+                    "SELECT count(*) FROM system_settings WHERE key IN ('academic_demo_dataset_v1','academic_demo_enrichment_v1');")
+    if marker.stdout.strip() != "2":
+        raise RuntimeError("The copied academic dataset markers are missing.")
     start_ai(ai_env)
+    start_backend(config, ai_env)
     start_frontend()
-
     print(f"Demo login: http://{HOST}:{UI_PORT}/login")
     print(f"Database: {DB_NAME} on {HOST}:{DB_PORT}")
     print(f"Logs: {LOGS}")

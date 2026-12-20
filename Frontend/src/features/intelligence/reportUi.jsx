@@ -9,13 +9,13 @@ export const pct = (value) => value == null ? 'Unavailable' : `${number.format(v
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 
 export function useReportFormat() {
-  const { t, number, money, percent, date, status } = useI18n('analytics')
+  const { t, number, money, percent, date, status, unit } = useI18n('analytics')
   const qty = value => value == null ? '—' : number(value,{maximumFractionDigits:3})
   return {
     t, money, qty, status: value => value == null ? t('Unavailable') : status(value),
     pct: value => value == null ? t('Unavailable') : percent(value / 100,{maximumFractionDigits:3}),
     count: value => value == null ? t('Unavailable') : qty(value),
-    amount: (value, unit) => value == null ? t('Unavailable') : `${qty(value)} ${unit}`,
+    amount: (value, unitCode) => value == null ? t('Unavailable') : `${qty(value)} ${unit(unitCode)}`,
     formatDate: value => date(value,{dateStyle:'medium'}),
     formatTime: value => date(value,{hour:'numeric',minute:'2-digit'}),
   }
@@ -29,7 +29,7 @@ export function Panel({ title, detail, children }) {
 export function Metrics({ items }) {
   const { t } = useReportFormat()
   return <dl className="bi-metrics">{items.map(([label, value, note]) => <div key={label}>
-    <dt>{t(label)}</dt><dd>{value}</dd>{note && <dd className="bi-note">{note}</dd>}
+    <dt>{t(label)}</dt><dd>{value}</dd>{note && <dd className="bi-note">{typeof note==='string'?t(note):note}</dd>}
   </div>)}</dl>
 }
 

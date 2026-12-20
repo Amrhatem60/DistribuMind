@@ -52,7 +52,7 @@ public class CatalogController {
 
     @PostMapping("/units")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
     public UnitResponse createUnit(
             @Valid @RequestBody UnitRequest request
     ) {
@@ -70,7 +70,7 @@ public class CatalogController {
 
     @PostMapping("/categories")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
     public CategoryResponse createCategory(
             @Valid @RequestBody CategoryRequest request
     ) {
@@ -78,7 +78,7 @@ public class CatalogController {
     }
 
     @PatchMapping("/categories/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
     public CategoryResponse updateCategory(
             @PathVariable UUID id,
             @Valid @RequestBody CategoryRequest request
@@ -87,7 +87,7 @@ public class CatalogController {
     }
 
     @PatchMapping("/categories/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
     public CategoryResponse categoryStatus(
             @PathVariable UUID id,
             @RequestParam boolean active
@@ -117,7 +117,7 @@ public class CatalogController {
 
     @PostMapping("/products")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
     public ProductResponse createProduct(
             @Valid @RequestBody ProductRequest request
     ) {
@@ -132,7 +132,7 @@ public class CatalogController {
     }
 
     @PatchMapping("/products/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
     public ProductResponse updateProduct(
             @PathVariable UUID id,
             @Valid @RequestBody ProductRequest request
@@ -141,7 +141,7 @@ public class CatalogController {
     }
 
     @PatchMapping("/products/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
     public ProductResponse productStatus(
             @PathVariable UUID id,
             @Valid @RequestBody StatusRequest request

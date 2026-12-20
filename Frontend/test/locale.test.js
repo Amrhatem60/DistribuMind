@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {normalizeLocale,directionFor,translate,missingTranslations,pluralMessage,formatNumber,formatMoney,formatPercent,formatDate,roleLabel,statusLabel,unitLabel} from '../src/i18n/locale.js'
+import {normalizeLocale,directionFor,translate,missingTranslations,pluralMessage,formatNumber,formatMoney,formatPercent,formatDate,roleLabel,statusLabel,unitLabel,metadataLabel,arabicValidationMessage} from '../src/i18n/locale.js'
 
 test('locale fallback, direction, namespace and interpolation',()=>{
   assert.equal(normalizeLocale('unknown'),'en')
@@ -17,10 +17,12 @@ test('Arabic plural categories and English fallback',()=>{
   assert.equal(pluralMessage('en','notifications','notificationDelivered',2,{one:'{count} recipient',other:'{count} recipients'}),'2 recipients')
 })
 test('business formatting preserves values and uses Cairo dates',()=>{
-  assert.equal(formatNumber('ar-EG',1234),'١٬٢٣٤')
+  assert.equal(formatNumber('ar-EG',1234),'1,234')
   assert.match(formatMoney('en',3100),/3,100\.00/)
-  assert.match(formatMoney('ar-EG',3100),/٣٬١٠٠٫٠٠/)
-  assert.match(formatPercent('ar-EG',0.3),/٣٠/)
+  assert.match(formatMoney('ar-EG',3100),/3,100\.00/)
+  assert.match(formatPercent('ar-EG',0.3),/30/)
+  assert.match(formatDate('ar-EG','2026-12-14',{dateStyle:'short'}),/14/)
+  assert.doesNotMatch(formatDate('ar-EG','2026-12-14',{dateStyle:'short'}),/[\u0660-\u0669\u06f0-\u06f9]/)
   assert.equal(formatDate('en','2026-12-14T23:30:00Z',{dateStyle:'short'}),'12/15/26')
   assert.equal(roleLabel('ar-EG','MANAGER'),'المدير')
   assert.equal(statusLabel('ar-EG','OVERDUE'),'متأخرة السداد')
@@ -40,4 +42,13 @@ test('BI suite vocabulary preserves English and raw business names',()=>{
   }
   assert.equal(translate('ar-EG','biSuite','Owner-entered scenario XYZ'), 'Owner-entered scenario XYZ')
   assert.match(translate('ar-EG','biSuite','Quantity ({unit})',{unit:'KG'}),/KG/)
+})
+
+test('planning metadata and Arabic native validation retain literal bounds and codes',()=>{
+  assert.match(metadataLabel('ar-EG','purchasePerOrder'),/\p{Script=Arabic}/u)
+  assert.match(metadataLabel('ar-EG','ALL_UNITS'),/\p{Script=Arabic}/u)
+  assert.equal(metadataLabel('en','purchasePerOrder'),'Purchase Per Order')
+  assert.match(arabicValidationMessage({validity:{rangeUnderflow:true},min:'0'}),/0/)
+  assert.equal(arabicValidationMessage({validity:{valid:true}}),'')
+  assert.equal(arabicValidationMessage({validity:{customError:true}}),'')
 })

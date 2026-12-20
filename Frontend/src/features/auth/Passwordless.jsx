@@ -101,7 +101,7 @@ function PasswordlessForm({ registering }) {
             <fieldset disabled={busy}>
               {!challenge && <label>{t("Email or phone number")}
                 <input ref={input} name="identifier" dir="ltr" autoComplete="username" required maxLength={180}
-                  placeholder="name@example.com or +20…" value={identifier} onChange={event => setIdentifier(event.target.value)} />
+                  placeholder={t("name@example.com or +20…")} value={identifier} onChange={event => setIdentifier(event.target.value)} />
               </label>}
               {challenge && !ticket && <>
                 <p>{t('Enter the four-digit code for {identifier}.',{identifier:'\u2066'+identifier+'\u2069'})}</p>

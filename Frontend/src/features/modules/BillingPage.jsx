@@ -15,7 +15,7 @@ export function BillingPage({ mode }) {
   const {t,money,date,number,status,error:localError}=useI18n('operations')
   const payments = mode === 'payments'
   const roles = useOutletContext()?.roles || []
-  const finance = roles.includes('FINANCE')
+  const finance = roles.some(role => ['FINANCE','SUPER_ADMIN'].includes(role))
   const canRead = finance || roles.includes('MANAGER') || roles.includes('SUPER_ADMIN') || (!payments && roles.includes('SALES_REP'))
   const [customers, setCustomers] = useState([])
   const [rows, setRows] = useState(null)

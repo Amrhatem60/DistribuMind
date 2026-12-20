@@ -1,3 +1,4 @@
+import { managesDecisions, mayUseAssistant } from '../../services/capabilities'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import { ArrowUp, Bot, Copy, MessageSquare, Pencil, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
@@ -29,28 +30,31 @@ const destinations = {
 }
 
 function AnalyticalAnswer({ analysis, roles }) {
+  const {t,locale}=useI18n('operations')
   const destination = destinations[analysis.path]
   const warning = ['LIMITED','UNAVAILABLE','SERVICE_UNAVAILABLE','INFEASIBLE','PARTIAL SCAN'].includes(analysis.status)
   const status = ({
     LIMITED: 'Limited forecast confidence', UNAVAILABLE: 'Insufficient forecast data',
     EVALUATED: 'Evaluated forecast', SERVICE_UNAVAILABLE: 'Forecast service unavailable',
   })[analysis.status] ?? analysis.status.replaceAll('_',' ').toLowerCase()
-  return <section className="assistant-analysis" aria-label="Analytical details">
-    <p className={warning ? 'assistant-analysis-warning' : 'assistant-analysis-status'}>{status}</p>
-    {!!analysis.notes?.length && <ul>{analysis.notes.map((note, index) => <li key={index} dir="auto">{note}</li>)}</ul>}
-    {!!analysis.rows?.length && <div className="table-scroll" tabIndex={0} role="region" aria-label="Result details">
-      <table className="data-table"><thead><tr><th scope="col">Measure</th><th scope="col">Result</th><th scope="col">Basis</th></tr></thead>
-        <tbody>{analysis.rows.map((row,index) => <tr key={index}><th scope="row">{row.name}</th>
-          <td>{row.value}</td><td>{row.detail}</td></tr>)}</tbody></table>
+  return <section className="assistant-analysis" aria-label={t("Analytical details")}>
+    <p className={warning ? 'assistant-analysis-warning' : 'assistant-analysis-status'}>{t(status)}</p>
+    {!!analysis.notes?.length && <ul>{analysis.notes.map((note, index) => <li key={index} dir="auto">{t(note)}</li>)}</ul>}
+    {!!analysis.rows?.length && <div className="table-scroll" tabIndex={0} role="region" aria-label={t("Result details")}>
+      <table className="data-table"><thead><tr><th scope="col">{t("Measure")}</th><th scope="col">{t("Result")}</th><th scope="col">{t("Basis")}</th></tr></thead>
+        <tbody>{analysis.rows.map((row,index) => <tr key={index}><th scope="row">{translate(locale,"operations",row.name,{},false)}</th>
+          <td>{row.value}</td><td>{translate(locale,"operations",row.detail,{},false)}</td></tr>)}</tbody></table>
     </div>}
-    {!!analysis.series?.length && <div aria-label="Recorded and forecast quantities">
+    {!!analysis.series?.length && <div aria-label={t("Recorded and forecast quantities")}>
       <Trend rows={analysis.series} series={[[ 'history', 'Recorded issues' ], [ 'forecast', 'Forecast' ]]} format={qty} />
     </div>}
-    {destination?.[1].some(role => roles.includes(role)) && <Link to={analysis.path}>Open {destination[0]}</Link>}
+    {destination?.[1].some(role => roles.includes(role)) && <Link to={analysis.path}>{t("Open {destination}",{destination:t(destination[0])})}</Link>}
   </section>
 }
 
 function RichText({ text }) {
+  const {t}=useI18n('operations')
+  const localize=part=>part.replace(/^(\s*)(.*?)(\s*)$/,(_,before,value,after)=>before+t(value)+after)
   const lines = text.split('\n')
   const output = []
   for (let index = 0; index < lines.length; index += 1) {
@@ -69,19 +73,19 @@ function RichText({ text }) {
     } else if (/^[-*]\s/.test(line)) {
       const items=[line.slice(2)]
       while (/^[-*]\s/.test(lines[index+1]?.trim() || '')) items.push(lines[++index].trim().slice(2))
-      output.push(<ul key={index}>{items.map((item,key)=><li key={key}>{item}</li>)}</ul>)
-    } else if (/^#{1,6}\s/.test(line)) output.push(<h3 key={index}>{line.replace(/^#+\s+/,'')}</h3>)
-    else output.push(<p key={index}>{line.split(/(\*\*[^*]+\*\*)/).map((part,key)=>part.startsWith('**')&&part.endsWith('**')?<strong key={key}>{part.slice(2,-2)}</strong>:part)}</p>)
+      output.push(<ul key={index}>{items.map((item,key)=><li key={key}>{localize(item)}</li>)}</ul>)
+    } else if (/^#{1,6}\s/.test(line)) output.push(<h3 key={index}>{localize(line.replace(/^#+\s+/,''))}</h3>)
+    else output.push(<p key={index}>{line.split(/(\*\*[^*]+\*\*)/).map((part,key)=>part.startsWith('**')&&part.endsWith('**')?<strong key={key}>{localize(part.slice(2,-2))}</strong>:localize(part))}</p>)
   }
   return output
 }
 
 export default function AssistantPage() {
-  const {t,locale,number,date,unit}=useI18n('operations')
+  const {t,locale,number,date,unit,error:localError}=useI18n('operations')
   const draft = useLocation().state?.question
   const roles = useOutletContext()?.roles ?? []
-  const manager = roles.includes('MANAGER')
-  const allowed = manager || roles.includes('ADMIN') || roles.includes('SUPER_ADMIN')
+  const manager = managesDecisions(roles)
+  const allowed = mayUseAssistant(roles)
   const oversight = manager || roles.includes('SUPER_ADMIN')
   const groups = [
     ['Operations', [...suggestions, ...(locale==='ar-EG'?['ايه المنتجات اللي خلصت من المخازن ومحتاج أتصرف فيها؟']:[]), 'Explain the EOQ demo.']],
@@ -181,41 +185,41 @@ export default function AssistantPage() {
     try{await navigator.clipboard.writeText(message.body);setCopied(message.id)}
     catch{setError('Clipboard access is unavailable.')}
   }
-  if(!allowed)return <p className="workspace-error" role="alert">Your role does not have access to the assistant.</p>
+  if(!allowed)return <p className="workspace-error" role="alert">{t("Your role does not have access to the assistant.")}</p>
   return <section className="assistant-page">
-    <header className="workspace-heading"><div><h1>DistribuMIND Ai Assistant</h1><p>Ask about authorized ERP data or run an advisory financial calculation in English or Arabic.</p></div></header>
+    <header className="workspace-heading"><div><h1>{t("DistribuMIND Ai Assistant")}</h1><p>{t("Ask about authorized ERP data or run an advisory financial calculation in English or Arabic.")}</p></div></header>
     <div className="assistant-shell panel">
-      <aside className="assistant-history" aria-label="Conversations"><button className="primary-button" disabled={busy} onClick={()=>{setHistory(null);setText('');setError('');setUnconfirmed(null);setEditing('')}}><Plus size={17}/> New chat</button>
-        <h2>Conversation history</h2>{loading?<p role="status">Loading history…</p>:!list.length&&<p>No conversations yet.</p>}
+      <aside className="assistant-history" aria-label={t("Conversations")}><button className="primary-button" disabled={busy} onClick={()=>{setHistory(null);setText('');setError('');setUnconfirmed(null);setEditing('')}}><Plus size={17}/> {t("New chat")}</button>
+        <h2>{t("Conversation history")}</h2>{loading?<p role="status">{t("Loading history…")}</p>:!list.length&&<p>{t("No conversations yet.")}</p>}
         {list.map(item=><button type="button" className={item.id===id?'selected':''} aria-current={item.id===id?'true':undefined} disabled={busy} onClick={()=>open(item)} key={item.id}><MessageSquare size={15}/><span>{item.title}</span></button>)}</aside>
       <div className="assistant-main">
-        <header className="assistant-toolbar"><strong>{history?.conversation.title||'New chat'}</strong>{id&&<div>
-          <button className="icon-button" aria-label="Rename conversation" disabled={busy} onClick={()=>setEditing('rename')}><Pencil size={17}/></button>
-          <button className="icon-button" aria-label="Delete conversation" disabled={busy} onClick={()=>setEditing('delete')}><Trash2 size={17}/></button></div>}</header>
-        {editing==='rename'&&<form className="assistant-inline" onSubmit={rename}><label>Conversation title <input name="title" maxLength={100} defaultValue={history.conversation.title} required autoFocus/></label><button className="primary-button" disabled={busy}>Save</button><button type="button" className="secondary-button" onClick={()=>setEditing('')}>Cancel</button></form>}
-        {editing==='delete'&&<div className="assistant-inline" role="group" aria-label="Confirm deletion"><span>Delete this conversation and its messages?</span><button className="primary-button" onClick={remove} disabled={busy}>Delete conversation</button><button className="secondary-button" onClick={()=>setEditing('')}>Cancel</button></div>}
-        <div className="assistant-conversation" role="log" aria-label="Chat messages">
-          {!history?.messages.length&&<div className="assistant-welcome"><div className="assistant-avatar"><Sparkles size={24}/></div><h2>What would you like to understand?</h2>
-            <div className="assistant-prompt-groups">{groups.map(([title,prompts])=><section key={title} aria-label={title}>
-              <h3>{title}</h3>{prompts.map(question=><button className="secondary-button" dir="auto" disabled={busy} key={question} onClick={()=>send(question)}>{question}</button>)}
+        <header className="assistant-toolbar"><strong>{history?.conversation.title||t('New chat')}</strong>{id&&<div>
+          <button className="icon-button" aria-label={t("Rename conversation")} disabled={busy} onClick={()=>setEditing('rename')}><Pencil size={17}/></button>
+          <button className="icon-button" aria-label={t("Delete conversation")} disabled={busy} onClick={()=>setEditing('delete')}><Trash2 size={17}/></button></div>}</header>
+        {editing==='rename'&&<form className="assistant-inline" onSubmit={rename}><label>{t("Conversation title")} <input name="title" maxLength={100} defaultValue={history.conversation.title} required autoFocus/></label><button className="primary-button" disabled={busy}>{t("Save")}</button><button type="button" className="secondary-button" onClick={()=>setEditing('')}>{t("Cancel")}</button></form>}
+        {editing==='delete'&&<div className="assistant-inline" role="group" aria-label={t("Confirm deletion")}><span>{t("Delete this conversation and its messages?")}</span><button className="primary-button" onClick={remove} disabled={busy}>{t("Delete conversation")}</button><button className="secondary-button" onClick={()=>setEditing('')}>{t("Cancel")}</button></div>}
+        <div className="assistant-conversation" role="log" aria-label={t("Chat messages")}>
+          {!history?.messages.length&&<div className="assistant-welcome"><div className="assistant-avatar"><Sparkles size={24}/></div><h2>{t("What would you like to understand?")}</h2>
+            <div className="assistant-prompt-groups">{groups.map(([title,prompts])=><section key={title} aria-label={t(title)}>
+              <h3>{t(title)}</h3>{prompts.map(question=><button className="secondary-button" dir="auto" disabled={busy} key={question} onClick={()=>send(t(question))}>{t(question)}</button>)}
             </section>)}</div></div>}
           {history?.messages.map(message=><article className={`chat-message chat-${message.speaker}`} key={message.id}>
             {message.speaker==='assistant'&&<div className="assistant-avatar"><Bot size={18}/></div>}
-            <div className="chat-bubble"><header><strong>{t(message.speaker==='user'?'You':'Assistant')}</strong><time dateTime={message.createdAt}>{date(message.createdAt,{hour:'numeric',minute:'2-digit'})}</time>{message.speaker==='assistant'&&(message.simulated?<span className="chat-mode">Mock AI</span>:<ResponseSource source={message.responseSource}/>)}</header>
+            <div className="chat-bubble"><header><strong>{t(message.speaker==='user'?'You':'Assistant')}</strong><time dateTime={message.createdAt}>{date(message.createdAt,{hour:'numeric',minute:'2-digit'})}</time>{message.speaker==='assistant'&&(message.simulated?<span className="chat-mode">{t("Mock AI")}</span>:<ResponseSource source={message.responseSource}/>)}</header>
               {message.speaker==='user'?<p className="chat-plain" dir="auto">{message.body}</p>:<div dir="auto"><RichText text={message.body}/></div>}
-              {message.speaker==='user'&&message.requestState==='FAILED'&&<div className="assistant-retry"><span>Response unavailable</span><button className="secondary-button" disabled={busy} onClick={()=>retryMessage(message.requestId)}><RotateCcw size={15}/> Retry message</button></div>}
-              {message.speaker==='user'&&['PROCESSING','RETRYING'].includes(message.requestState)&&<small role="status">{message.requestState==='RETRYING'?'Retrying…':'Processing…'}</small>}
+              {message.speaker==='user'&&message.requestState==='FAILED'&&<div className="assistant-retry"><span>{t("Response unavailable")}</span><button className="secondary-button" disabled={busy} onClick={()=>retryMessage(message.requestId)}><RotateCcw size={15}/> {t("Retry message")}</button></div>}
+              {message.speaker==='user'&&['PROCESSING','RETRYING'].includes(message.requestState)&&<small role="status">{t(message.requestState==='RETRYING'?'Retrying…':'Processing…')}</small>}
               {!!message.metrics?.length&&<dl className="chat-metrics" aria-label={t('Verified ERP data')}>{message.metrics.map(metric=><div key={metric.name}><dt><bdi>{translate(locale,'operations',metric.name,{},false)}</bdi></dt><dd>{metric.value==null?t('Unavailable'):`${number(metric.value,{maximumFractionDigits:2})}${metric.unit==='percent'?'%':metric.unit==='count'?'':` ${unit(metric.unit)}`}`}</dd></div>)}</dl>}
               {message.metrics?.some(metric=>metric.name==='OUT OF STOCK')&&allowed&&<Link className="secondary-button small-button" to="/inventory/stock-health?attentionOnly=true">{t('Open stock health')}</Link>}
               {message.analysis && <AnalyticalAnswer analysis={message.analysis} roles={roles} />}
-              {message.speaker==='assistant'&&<button className="icon-button" aria-label="Copy response" onClick={()=>copy(message)}><Copy size={16}/>{copied===message.id&&<span className="visually-hidden" role="status">Copied</span>}</button>}
+              {message.speaker==='assistant'&&<button className="icon-button" aria-label={t("Copy response")} onClick={()=>copy(message)}><Copy size={16}/>{copied===message.id&&<span className="visually-hidden" role="status">{t("Copied")}</span>}</button>}
             </div></article>)}
-          {sendStage&&<p className="assistant-thinking" role="status">{sendStage}…</p>}<div ref={end}/>
+          {sendStage&&<p className="assistant-thinking" role="status">{t(sendStage)}…</p>}<div ref={end}/>
         </div>
-        {error&&<div className="workspace-error" role="alert">{error}{unconfirmed&&<button className="secondary-button" disabled={busy} onClick={()=>send(unconfirmed.question,unconfirmed.requestId)}><RotateCcw size={15}/> Check or resend message</button>}</div>}
-        <form className="assistant-composer" onSubmit={event=>{event.preventDefault();send(text)}}><label className="visually-hidden" htmlFor="assistant-question">Message</label>
+        {error&&<div className="workspace-error" role="alert">{localError(error)}{unconfirmed&&<button className="secondary-button" disabled={busy} onClick={()=>send(unconfirmed.question,unconfirmed.requestId)}><RotateCcw size={15}/> {t("Check or resend message")}</button>}</div>}
+        <form className="assistant-composer" onSubmit={event=>{event.preventDefault();send(text)}}><label className="visually-hidden" htmlFor="assistant-question">{t("Message")}</label>
           <textarea id="assistant-question" dir="auto" value={text} onChange={event=>setText(event.target.value)} placeholder={t('Ask about your workspace…')} rows={2} maxLength={1000} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();send(text)}}}/>
-          <button className="primary-button" aria-label="Send message" disabled={busy||!text.trim()}><ArrowUp size={20}/></button><small>Ask in English or Arabic. Use product:SKU, warehouse:CODE, or an exact record number to narrow the scope.</small></form>
+          <button className="primary-button" aria-label={t("Send message")} disabled={busy||!text.trim()}><ArrowUp size={20}/></button><small>{t("Ask in English or Arabic. Use product:SKU, warehouse:CODE, or an exact record number to narrow the scope.")}</small></form>
       </div>
     </div>
   </section>

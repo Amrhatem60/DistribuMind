@@ -16,44 +16,44 @@ public class ReceiptCorrectionController {
     public ReceiptCorrectionController(ReceiptCorrectionService service) { this.service = service; }
 
     @PostMapping("/goods-receipts/{receipt}/corrections")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public ReceiptCorrectionService.View submit(@PathVariable UUID receipt, @Valid @RequestBody Request request) {
         return service.submit(receipt,request);
     }
 
     @GetMapping("/goods-receipts/{receipt}/corrections")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public java.util.List<ReceiptCorrectionService.View> list(@PathVariable UUID receipt) {
         return service.list(receipt);
     }
 
     @GetMapping("/goods-receipts/{receipt}/correction-reviewers")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public java.util.List<ReceiptCorrectionService.FinanceReviewer> reviewers(@PathVariable UUID receipt) {
         return service.financeReviewers(receipt);
     }
 
     @GetMapping("/goods-receipts/{receipt}/rejected-custody")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public java.util.List<ReceiptCorrectionService.Custody> custody(@PathVariable UUID receipt) {
         return service.custody(receipt);
     }
 
     @PostMapping("/goods-receipts/{receipt}/rejected-custody/{item}/handover")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public ReceiptCorrectionService.Custody handover(@PathVariable UUID receipt,@PathVariable UUID item,
             @Valid @RequestBody ReceiptCorrectionService.Disposition request) {
         return service.confirmRejectedHandover(receipt,item,request);
     }
 
     @GetMapping("/receipt-correction-reviews")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public java.util.List<ReceiptCorrectionService.View> financeQueue() {
         return service.financeQueue();
     }
 
     @PostMapping("/goods-receipts/{receipt}/corrections/{id}/commands")
-    @PreAuthorize("hasAnyRole('WAREHOUSE','FINANCE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','FINANCE','SUPER_ADMIN')")
     public ReceiptCorrectionService.View command(@PathVariable UUID receipt, @PathVariable UUID id,
                                                 @Valid @RequestBody Command command) {
         return service.command(receipt,id,command);

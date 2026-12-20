@@ -26,3 +26,6 @@ bdi,[dir=ltr].canonical-value {unicode-bidi:isolate;}
 @media(max-width:780px){html[dir=rtl] .sidebar {transform:translateX(100%);}html[dir=rtl] .sidebar.sidebar-open {transform:translateX(0);}html[dir=rtl] .main-area {margin-right:0;} .language-switcher button {padding:3px 6px;} .topbar {gap:8px;} .topbar .crumb {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;} }
 @media(max-width:630px){html[dir=rtl] .assistant-launcher {left:12px;}html[dir=rtl] .notifications-menu {left:0;}}
 @media(prefers-reduced-motion:reduce){.page-enter,.sidebar {animation:none!important;transition:none!important;}}
+
+/* Numeric chart ticks retain their left-to-right anchoring in Arabic layouts. */
+html[dir=rtl] .recharts-yAxis .recharts-cartesian-axis-tick-value {direction:ltr;unicode-bidi:isolate;}

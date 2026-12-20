@@ -90,6 +90,62 @@ class AssistantQueries {
         }
     }
 
+    Context scopedQuery(AssistantQuestion q, UUID actor) {
+        if (!Set.of("warehouse", "product").containsAll(q.filters().keySet())) {
+            return empty(q, "Use an authorized warehouse and product code.");
+        }
+        var siteCode = q.filters().get("warehouse");
+        var sites = jdbc.queryForList("""
+                SELECT DISTINCT w.id FROM current_warehouse_assignments a JOIN warehouses w ON w.id=a.warehouse_id
+                WHERE a.user_id=? AND w.active AND w.operational_active
+                  AND (CAST(? AS text) IS NULL OR lower(w.code)=?) ORDER BY w.id
+                """, UUID.class, actor, siteCode, siteCode);
+        if (sites.isEmpty()) return empty(q, "Record or scope unavailable.");
+        UUID product = find(q.filters().get("product"), "products", "sku");
+        if (q.intent()==FORECAST || q.intent()==FORECAST_SCAN) {
+            if (sites.size()!=1) return empty(q, "Choose a single authorized warehouse code.");
+            return decisions.forecast(q, product, sites.get(0), q.intent()==FORECAST_SCAN);
+        }
+        var metrics = new ArrayList<Metric>();
+        // Constrain facts in SQL before aggregating, including all-site requests.
+        for (UUID site : sites) {
+            if (q.intent()==PROCUREMENT) {
+                var orders = jdbc.queryForObject("""
+                        SELECT count(DISTINCT p.purchase_order_id) FROM receiving_plans p
+                        JOIN receiving_allocation_balances b ON b.plan_id=p.id
+                        JOIN purchase_order_items i ON i.id=b.order_item_id
+                        WHERE p.state='ACTIVE' AND b.remaining>0 AND b.warehouse_id=?
+                          AND (CAST(? AS uuid) IS NULL OR i.product_id=?)
+                          AND EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=b.warehouse_id)
+                        """, Long.class, site, product, product, actor);
+                add(metrics, "Open authorized receiving orders", orders, COUNT);
+            } else if (q.intent()==STOCK_MOVEMENTS) {
+                var movements = jdbc.queryForObject("""
+                        SELECT count(*) FROM stock_movements m WHERE m.warehouse_id=?
+                          AND (CAST(? AS uuid) IS NULL OR m.product_id=?)
+                          AND m.created_at >= (?::date AT TIME ZONE 'Africa/Cairo')
+                          AND m.created_at < ((?::date+1) AT TIME ZONE 'Africa/Cairo')
+                          AND EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=m.warehouse_id)
+                        """, Long.class, site, product, product, q.from(), q.to(), actor);
+                add(metrics, "Recorded stock movements", movements, COUNT);
+            } else {
+                var rows = jdbc.queryForList("""
+                        SELECT status,count(*) AS positions FROM inventory_stock_health h
+                        WHERE h.warehouse_id=? AND (CAST(? AS uuid) IS NULL OR h.product_id=?)
+                        AND EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=h.warehouse_id)
+                        GROUP BY status ORDER BY status
+                        """, site, product, product, actor);
+                rows.forEach(row -> add(metrics, row.get("status").toString(), number(row.get("positions")), COUNT));
+                if (product!=null) jdbc.queryForList("""
+                        SELECT available,unit FROM inventory_stock_health h WHERE h.warehouse_id=? AND h.product_id=?
+                          AND EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=h.warehouse_id)
+                        """, site, product, actor).forEach(row -> add(metrics, "Available stock", number(row.get("available")), row.get("unit").toString()));
+            }
+        }
+        return new Context(q.from(),q.to(),metrics,"Authorized warehouse records",
+                "Current assigned operational warehouses","Only authorized site evidence is included; recommendations are advisory.");
+    }
+
     Context query(AssistantQuestion q, boolean enterprise, boolean manager) {
         if ((financial(q) && !enterprise) || (managerOnly(q) && !manager)) {
             return empty(q, "Your assigned role does not grant access to this business data.");

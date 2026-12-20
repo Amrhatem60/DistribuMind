@@ -33,14 +33,14 @@ export function RouteOverview({ plan, canUpdate, onUpdate }) {
 }
 
 export function MetricComparison({ items }) {
-  const {t,number}=useI18n()
+  const {t,number,unit}=useI18n()
   if (!items?.length) return null
   return <div className="metric-comparison">
     {items.map(item=>{
       const baseline=Number(item.baselineValue), proposed=Number(item.proposedValue)
       const max=Math.max(Math.abs(baseline),Math.abs(proposed),1)
-      return <section className="panel" key={item.name}><header><Activity size={17}/><h3>{item.name}</h3></header>
-        {[['Baseline',item.baselineValue],['Proposed',item.proposedValue]].map(([label,value])=><div key={label} className="compare-row"><span>{t(label)}</span><strong>{value==null?t('Unavailable'):`${number(value)} ${item.unit}`}</strong><div aria-hidden="true"><i style={{width:`${Math.abs(Number(value))/max*100}%`}}/></div></div>)}
+      return <section className="panel" key={item.name}><header><Activity size={17}/><h3>{t(item.name)}</h3></header>
+        {[['Baseline',item.baselineValue],['Proposed',item.proposedValue]].map(([label,value])=><div key={label} className="compare-row"><span>{t(label)}</span><strong>{value==null?t('Unavailable'):`${number(value)} ${unit(item.unit)}`}</strong><div aria-hidden="true"><i style={{width:`${Math.abs(Number(value))/max*100}%`}}/></div></div>)}
       </section>
     })}
   </div>

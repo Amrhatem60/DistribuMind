@@ -1,20 +1,22 @@
+import {useI18n} from '../../i18n/LocaleProvider'
 import { BarChart3, CircleDollarSign, Layers3, PackageSearch } from 'lucide-react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { fillReportingDates } from './dashboardRequests'
 
 const colors = ['#2860d8','#0d8b83','#7258bd','#a25c16','#4592bd','#b34e68']
-const number = new Intl.NumberFormat()
-export const currency = new Intl.NumberFormat(undefined, { style:'currency', currency:'EGP', maximumFractionDigits:2 })
-const compact = new Intl.NumberFormat(undefined, { notation:'compact' })
+const number = new Intl.NumberFormat('en-EG',{numberingSystem:'latn'})
+export const currency = new Intl.NumberFormat('en-EG', { style:'currency', currency:'EGP', maximumFractionDigits:2 })
+const compact = new Intl.NumberFormat('en-EG', { notation:'compact' })
 const tick = { fill:'#52647b', fontSize:11 }
 
 export function ChartCard({ title, description, rows, empty, loading, failed, children, wide }) {
+  const {t,number:localNumber}=useI18n('analytics')
   const columns = Object.keys(rows?.[0] ?? {}).filter(key => key !== 'id')
-  return <section className={`panel chart-card${wide ? ' chart-wide' : ''}`} aria-label={title}>
-    <header><h2>{title}</h2><p>{description}</p></header>
-    {loading ? <div className="chart-skeleton" role="status">Loading {title.toLowerCase()}…</div>
-      : failed || !rows?.length ? <div className="workspace-empty"><BarChart3 size={25}/><strong>{failed ? 'Data unavailable' : 'No activity to display'}</strong><span>{failed ? 'Refresh the dashboard to try again.' : empty}</span></div>
-      : <div className="chart-body">{children}<details className="chart-data"><summary>View chart data</summary><div className="table-scroll"><table className="data-table"><thead><tr>{columns.map(key => <th key={key} scope="col">{key}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={row.id || row.date || row.label || index}>{columns.map(key => <td key={key}>{row[key] ?? '—'}</td>)}</tr>)}</tbody></table></div></details></div>}
+  return <section className={`panel chart-card${wide ? ' chart-wide' : ''}`} aria-label={t(title)}>
+    <header><h2>{t(title)}</h2><p>{t(description)}</p></header>
+    {loading ? <div className="chart-skeleton" role="status">{t('Loading…')}</div>
+      : failed || !rows?.length ? <div className="workspace-empty"><BarChart3 size={25}/><strong>{t(failed ? 'Data unavailable' : 'No activity to display')}</strong><span>{t(failed ? 'Refresh the dashboard to try again.' : empty)}</span></div>
+      : <div className="chart-body">{children}<details className="chart-data"><summary>{t('View chart data')}</summary><div className="table-scroll"><table className="data-table"><thead><tr>{columns.map(key => <th key={key} scope="col">{t(key)}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={row.id || row.date || row.label || index}>{columns.map(key => <td key={key}>{typeof row[key]==='number'?localNumber(row[key]):row[key]??'—'}</td>)}</tr>)}</tbody></table></div></details></div>}
   </section>
 }
 
@@ -43,19 +45,21 @@ function Ranking({ data, money }) {
 }
 
 export function DemandComparison({ rows }) {
+  const {t}=useI18n('analytics')
   const data=rows.slice().sort((a,b)=>Number(b.totalDemand)-Number(a.totalDemand)).slice(0,8)
     .map(row=>({label:`${row.productName} · ${row.warehouseName}`,issues:row.totalDemand,invoiced:row.actualInvoicedUnits}))
-  return <ChartCard title="Demand signals" description="Highest issue-out rows for the selected period. Invoiced units are shown separately."
+  return <ChartCard title={t("Demand signals")} description="Highest issue-out rows for the selected period. Invoiced units are shown separately."
     rows={data} empty="Posted issues or invoices in the selected period appear here.">
     <ResponsiveContainer width="100%" height={235}><BarChart data={data} margin={{top:8,right:12,bottom:8,left:4}}>
       <CartesianGrid strokeDasharray="4 4" vertical={false}/><XAxis dataKey="label" hide/><YAxis tick={tick}/>
-      <Tooltip/><Legend/><Bar dataKey="issues" name="Issue-out units" fill={colors[0]} isAnimationActive={false}/>
-      <Bar dataKey="invoiced" name="Invoiced units" fill={colors[1]} isAnimationActive={false}/>
+      <Tooltip/><Legend/><Bar dataKey="issues" name={t('Issue-out units')} fill={colors[0]} isAnimationActive={false}/>
+      <Bar dataKey="invoiced" name={t('Invoiced units')} fill={colors[1]} isAnimationActive={false}/>
     </BarChart></ResponsiveContainer>
   </ChartCard>
 }
 
 export default function AnalyticsCharts({ report, period, loading, failed }) {
+  const {t:localizeUi}=useI18n('biSuite')
   const cards = { loading, failed }
   const withDates = (rows, keys) => fillReportingDates(rows, keys, period.from, period.to)
   const trend = (keys, activityKeys = keys) => withDates(report?.trend.filter(row =>
@@ -67,13 +71,13 @@ export default function AnalyticsCharts({ report, period, loading, failed }) {
   const outcomes = report?.detailed?.deliveryOutcomes
   const outcomeCount = outcomes?.reduce((sum,row)=>sum+Number(row.value),0) ?? 0
   const completedStops = outcomes?.find(row=>row.label==='DELIVERED')?.value ?? 0
-  const completion = outcomeCount ? new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(completedStops/outcomeCount) : null
+  const completion = outcomeCount ? new Intl.NumberFormat('en-EG',{style:'percent',maximumFractionDigits:1}).format(completedStops/outcomeCount) : null
   return <>
     {report && <div className="analytics-current">
-      <div className="kpi-card"><CircleDollarSign size={20}/><span>Outstanding receivables</span><strong>{currency.format(report.current.receivables)}</strong><small>Current issued invoice balance</small></div>
-      <div className="kpi-card"><Layers3 size={20}/><span>Pending sales orders</span><strong>{number.format(report.current.pendingSales)}</strong><small>Draft, confirmed or partially fulfilled</small></div>
-      <div className="kpi-card"><PackageSearch size={20}/><span>{report.current.unvaluedBalances ? 'Known stock value subtotal' : 'Stock carrying value'}</span><strong>{(report.current.inventoryValue ?? report.current.inventoryKnownValueSubtotal) == null ? 'Unavailable' : currency.format(report.current.inventoryValue ?? report.current.inventoryKnownValueSubtotal)}</strong><small>{report.current.unvaluedBalances ? `${report.current.unvaluedBalances} balances with incomplete valuation` : 'Current warehouse carrying value'}</small></div>
-      <div className="kpi-card"><PackageSearch size={20}/><span>In-transit carrying value</span>
+      <div className="kpi-card"><CircleDollarSign size={20}/><span>{localizeUi("Outstanding receivables")}</span><strong>{currency.format(report.current.receivables)}</strong><small>{localizeUi("Current issued invoice balance")}</small></div>
+      <div className="kpi-card"><Layers3 size={20}/><span>{localizeUi("Pending sales orders")}</span><strong>{number.format(report.current.pendingSales)}</strong><small>{localizeUi("Draft, confirmed or partially fulfilled")}</small></div>
+      <div className="kpi-card"><PackageSearch size={20}/><span>{report.current.unvaluedBalances ? 'Known stock value subtotal' : 'Stock carrying value'}</span><strong>{(report.current.inventoryValue ?? report.current.inventoryKnownValueSubtotal) == null ? localizeUi("Unavailable") : currency.format(report.current.inventoryValue ?? report.current.inventoryKnownValueSubtotal)}</strong><small>{report.current.unvaluedBalances ? `${report.current.unvaluedBalances} balances with incomplete valuation` : 'Current warehouse carrying value'}</small></div>
+      <div className="kpi-card"><PackageSearch size={20}/><span>{localizeUi("In-transit carrying value")}</span>
         <strong>{currency.format(report.current.inTransitKnownValueSubtotal ?? 0)}</strong>
         <small>{report.current.unvaluedTransitTransfers
           ? 'Known subtotal. Some legacy transfers lack supported value.'
@@ -81,12 +85,12 @@ export default function AnalyticsCharts({ report, period, loading, failed }) {
             : 'Company inventory value ' + currency.format(report.current.companyInventoryValue)}</small></div>
     </div>}
     <div className="analytics-grid">
-      <ChartCard {...cards} wide title="Invoiced revenue" description="Issued invoice value by issue date, before return credits" rows={revenue} empty="Issued invoices in the selected period appear here."><Trend data={revenue} series={[[ 'revenue','Invoiced revenue' ]]} money area/></ChartCard>
-      <ChartCard {...cards} title="Sales order mix" description="Order status for the selected order dates" rows={report?.salesStatuses} empty="Sales orders in the selected period appear here."><Breakdown data={report?.salesStatuses}/></ChartCard>
-      <ChartCard {...cards} title="Purchasing activity" description="Purchase orders created and receipts posted" rows={supply} empty="Create a purchase order or post a receipt to populate this chart."><Trend data={supply} series={[[ 'orders','Purchase orders' ],[ 'receipts','Posted receipts' ]]}/></ChartCard>
-      <ChartCard {...cards} title="Purchase order mix" description="Status of orders placed during the selected period" rows={report?.purchaseStatuses} empty="Purchase orders in the selected period appear here."><Breakdown data={report?.purchaseStatuses}/></ChartCard>
-      <ChartCard {...cards} title="Payments collected" description="Recorded payments by payment date" rows={collections} empty="Record a payment within the selected period to populate this chart."><Trend data={collections} series={[[ 'payments','Payments' ]]} money/></ChartCard>
-      <ChartCard {...cards} title="Delivered stops" description="Delivered stops from completed plans, by planned date" rows={delivery} empty="Completed delivery plans with delivered stops appear here."><Trend data={delivery} series={[[ 'stops','Delivered stops' ]]}/></ChartCard>
+      <ChartCard {...cards} wide title={localizeUi("Invoiced revenue")} description="Issued invoice value by issue date, before return credits" rows={revenue} empty="Issued invoices in the selected period appear here."><Trend data={revenue} series={[[ 'revenue','Invoiced revenue' ]]} money area/></ChartCard>
+      <ChartCard {...cards} title={localizeUi("Sales order mix")} description="Order status for the selected order dates" rows={report?.salesStatuses} empty="Sales orders in the selected period appear here."><Breakdown data={report?.salesStatuses}/></ChartCard>
+      <ChartCard {...cards} title={localizeUi("Purchasing activity")} description="Purchase orders created and receipts posted" rows={supply} empty="Create a purchase order or post a receipt to populate this chart."><Trend data={supply} series={[[ 'orders','Purchase orders' ],[ 'receipts','Posted receipts' ]]}/></ChartCard>
+      <ChartCard {...cards} title={localizeUi("Purchase order mix")} description="Status of orders placed during the selected period" rows={report?.purchaseStatuses} empty="Purchase orders in the selected period appear here."><Breakdown data={report?.purchaseStatuses}/></ChartCard>
+      <ChartCard {...cards} title={localizeUi("Payments collected")} description="Recorded payments by payment date" rows={collections} empty="Record a payment within the selected period to populate this chart."><Trend data={collections} series={[[ 'payments','Payments' ]]} money/></ChartCard>
+      <ChartCard {...cards} title={localizeUi("Delivered stops")} description="Delivered stops from completed plans, by planned date" rows={delivery} empty="Completed delivery plans with delivered stops appear here."><Trend data={delivery} series={[[ 'stops','Delivered stops' ]]}/></ChartCard>
       {[
         ['Purchase receipt value','Accepted quantity at purchase order unit cost by receipt date',report?.detailed?.receiptValue,[['value','Accepted receipt value']],true],
         ['Stock movement activity','Number of inbound and outbound ledger entries by Cairo date',report?.detailed?.stockMoves,[['inbound','Inbound'],['outbound','Outbound']],false],

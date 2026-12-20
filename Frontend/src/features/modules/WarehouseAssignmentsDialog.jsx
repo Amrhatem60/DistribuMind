@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { apiRequest, listAllPages } from '../../services/api'
 
 export default function WarehouseAssignmentsDialog({ warehouse, onClose, onChanged }) {
-  const {t:tr,error:localError}=useI18n('operations')
+  const {t:tr,error:localError,date}=useI18n('operations')
   const dialog = useRef(null)
   const [record, setRecord] = useState(warehouse)
   const [terms, setTerms] = useState([])
@@ -72,8 +72,8 @@ export default function WarehouseAssignmentsDialog({ warehouse, onClose, onChang
         {!record.active && <p className="procurement-note">{tr("Activate the warehouse record before enabling operations.")}</p>}
         <details><summary>{tr("Assignment history (")}{terms.length})</summary><ul className="procurement-items">
           {terms.map(t=><li key={t.id}><strong>{name(t.userId)} · {t.kind}</strong>
-            <span>{new Date(t.startsAt).toLocaleString()} · {name(t.assignedBy)} · {t.assignmentReason}</span>
-            {t.endsAt && <span>{tr("Revoked")+" "}{new Date(t.endsAt).toLocaleString()} · {name(t.endedBy)} · {t.endReason}</span>}</li>)}
+            <span>{date(t.startsAt,{dateStyle:'medium',timeStyle:'short'})} · {name(t.assignedBy)} · {t.assignmentReason}</span>
+            {t.endsAt && <span>{tr("Revoked")+" "}{date(t.endsAt,{dateStyle:'medium',timeStyle:'short'})} · {name(t.endedBy)} · {t.endReason}</span>}</li>)}
         </ul></details>
       </>}
       {error && <p className="error-text" role="alert">{localError(error)}</p>}{message && <p role="status">{message}</p>}

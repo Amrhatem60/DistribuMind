@@ -66,7 +66,7 @@ public class SalesCommercialRepository {
                 WHERE review.operation=? AND review.record_id=? AND review.requester=?
                   AND u.is_active AND request.expires_at > clock_timestamp()
                   AND EXISTS (SELECT 1 FROM user_roles grant_to_reviewer JOIN roles role ON role.id=grant_to_reviewer.role_id
-                              WHERE grant_to_reviewer.user_id=u.id AND role.name='FINANCE')
+                              WHERE grant_to_reviewer.user_id=u.id AND role.name IN ('FINANCE','SUPER_ADMIN'))
                   AND NOT EXISTS (SELECT 1 FROM sales_commercial_commitments used WHERE used.credit_exception_id=request.id)
                 FOR SHARE OF u
                 """, UUID.class, OPERATION, request, actor).isEmpty();

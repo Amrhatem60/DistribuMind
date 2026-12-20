@@ -223,7 +223,7 @@ public class StockTransferService {
                 else access.requireOperation(source, "WAREHOUSE");
             }
             case APPROVE_LOSS -> {
-                access.lockActiveRole("FINANCE");
+                access.lockCommercialCapability("FINANCE");
                 if (proposal == null || !access.actor().equals(proposal.evidence().financeReviewerId())) {
                     throw WarehouseAccess.missing();
                 }
@@ -242,7 +242,7 @@ public class StockTransferService {
     }
 
     private UUID requestAuthority(UUID source, UUID destination) {
-        if (access.assignedSites().contains(source)) {
+        if (access.hasRole("SUPER_ADMIN") || access.assignedSites().contains(source)) {
             access.requireOperation(source, "WAREHOUSE");
             access.requireCommercialSite(destination);
             return source;
@@ -619,7 +619,7 @@ public class StockTransferService {
         if (siteConfirmations(history, row.id())) {
             var disposition = proposal.evidence().disposition();
             Event finance = event(history, row.id(), Action.APPROVE_LOSS);
-            if (disposition == Disposition.LOSS && access.hasRole("FINANCE")
+            if (disposition == Disposition.LOSS && (access.hasRole("FINANCE") || access.hasRole("SUPER_ADMIN"))
                     && access.actor().equals(proposal.evidence().financeReviewerId()) && finance == null) actions.add(Action.APPROVE_LOSS);
             if ((disposition == Disposition.RECEIVE && destination)
                     || (disposition == Disposition.RETURN && source)

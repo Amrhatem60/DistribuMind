@@ -13,8 +13,8 @@ export function DeliveryPlansPage() {
   const {t:tr,error:localError,date,status:localStatus}=useI18n('operations')
   const user = useOutletContext()
   const roles = user?.roles || []
-  const coordinator = roles.includes('DELIVERY_COORDINATOR')
-  const driver = roles.includes('DELIVERY')
+  const coordinator = roles.some(role=>['DELIVERY_COORDINATOR','SUPER_ADMIN'].includes(role))
+  const driver = roles.some(role=>['DELIVERY','SUPER_ADMIN'].includes(role))
   const manager = roles.includes('MANAGER')
   const allowed = coordinator || driver || manager || roles.some(role => ['WAREHOUSE', 'FINANCE', 'SUPER_ADMIN'].includes(role))
   const [plans, setPlans] = useState(null)

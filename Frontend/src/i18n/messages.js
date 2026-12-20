@@ -45,6 +45,17 @@ export const arabicMessages = {
     "Unable to load the invoice font.": "تعذر تحميل خط الفاتورة."
   },
   "analytics": {
+    "Demand signals": "مؤشرات الطلب",
+    "Highest issue-out rows for the selected period. Invoiced units are shown separately.": "أعلى كميات صرف المخزون للفترة المحددة، مع عرض الكميات المفوترة بشكل منفصل.",
+    "Posted issues or invoices in the selected period appear here.": "تظهر هنا عمليات الصرف المرحّلة أو الفواتير خلال الفترة المحددة.",
+    "View chart data": "عرض بيانات الرسم البياني",
+    "No activity to display": "لا توجد حركة للعرض",
+    "Data unavailable": "البيانات غير متاحة",
+    "Refresh the dashboard to try again.": "حدّث لوحة المعلومات للمحاولة مجددًا.",
+    "label": "البيان",
+    "issues": "الكمية المصروفة",
+    "invoiced": "الكمية المفوترة",
+
     "Available inventory":"المخزون المتاح",
     "Expected issues":"الكميات المصروفة المتوقعة",
     "Projected shortage":"العجز المتوقع",
@@ -463,6 +474,20 @@ export const arabicMessages = {
     "USER": "مستخدم"
   },
   "status": {
+    "FINANCE_HOLD": "موقوف للمراجعة المالية",
+    "SITE_VERIFIED": "تم التحقق من المستودع",
+    "FREE": "مجاني",
+    "CALCULATED": "تم الحساب",
+    "VERIFY_SITE": "التحقق من المستودع",
+    "REVIEW_FINANCE": "مراجعة مالية",
+    "POST": "ترحيل",
+    "RESUBMIT": "إعادة تقديم",
+    "REJECT": "رفض",
+    "ESCALATE": "تصعيد",
+    "SITE_APPROVAL_NO_LONGER_CURRENT": "اعتماد المستودع لم يعد سارياً",
+    "APPROVAL_NO_LONGER_CURRENT": "الاعتماد لم يعد سارياً",
+    "RECEIPT_UNIT_CHANGED": "تغيرت وحدة الاستلام",
+
     "SUBMITTED": "تم الإرسال للمراجعة",
     "CLOSED": "مغلق",
     "SHORT_CLOSED": "أغلق بالكمية المنفذة",

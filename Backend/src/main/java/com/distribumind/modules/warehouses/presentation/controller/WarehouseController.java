@@ -15,7 +15,7 @@ public class WarehouseController {
     private final WarehouseService service;
     public WarehouseController(WarehouseService service) { this.service = service; }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
     public WarehouseResponse create(@Valid @RequestBody CreateWarehouseRequest r) { return service.create(r); }
     @GetMapping public List<WarehouseResponse> list() { return service.list(); }
     @GetMapping("/assigned")
@@ -23,14 +23,14 @@ public class WarehouseController {
     public List<WarehouseResponse> assigned() { return service.assignedWarehouses(); }
 
     @GetMapping("/operational-options")
-    @PreAuthorize("hasAnyRole('SALES_REP','WAREHOUSE','MANAGER','FINANCE')")
+    @PreAuthorize("hasAnyRole('SALES_REP','WAREHOUSE','MANAGER','FINANCE','SUPER_ADMIN')")
     public List<WarehouseService.SiteOption> options() { return service.operationalOptions(); }
     @GetMapping("/{id}") public WarehouseResponse get(@PathVariable UUID id) { return service.get(id); }
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
     public WarehouseResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateWarehouseRequest r) { return service.update(id, r); }
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
     public WarehouseResponse status(@PathVariable UUID id, @RequestParam boolean active) { return service.setActive(id, active); }
     @GetMapping("/{id}/stock")
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER','WAREHOUSE','FINANCE','SUPER_ADMIN')")

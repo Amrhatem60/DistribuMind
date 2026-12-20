@@ -27,8 +27,8 @@ const actionTitle = { dispatch: 'Dispatch transfer', cancel: 'Cancel transfer', 
 export function InventoryPage() {
   const {t:tr,error:localError,number,money,date,status:localStatus}=useI18n('operations')
   const roles = useOutletContext()?.roles || []
-  const warehouseOperator = roles.includes('WAREHOUSE')
-  const manager = roles.includes('MANAGER')
+  const warehouseOperator = roles.some(role=>['WAREHOUSE','SUPER_ADMIN'].includes(role))
+  const manager = roles.some(role=>['MANAGER','SUPER_ADMIN'].includes(role))
   const canReadLedger = roles.some(role => ['ADMIN', 'MANAGER', 'PURCHASING', 'WAREHOUSE', 'FINANCE', 'SUPER_ADMIN'].includes(role))
   const mayAdjust = manager || warehouseOperator
   const views = ['balances', ...(canReadLedger ? ['movements'] : []), ...(mayAdjust || roles.includes('FINANCE') || roles.includes('SUPER_ADMIN') ? ['transfers'] : []),
@@ -51,7 +51,7 @@ export function InventoryPage() {
   useEffect(() => {
     let active = true
     Promise.all([listAllPages('/products'), apiRequest(canReadLedger ? '/warehouses' : '/warehouses/operational-options'),
-      warehouseOperator ? apiRequest('/warehouses/assigned') : [],
+      warehouseOperator ? apiRequest(roles.includes('SUPER_ADMIN')?'/warehouses':'/warehouses/assigned') : [],
       warehouseOperator ? apiRequest('/warehouses/operational-options') : []])
       .then(([products, warehouses, assigned, counterparts]) => {
         if (active) setLookup({ products, warehouses, assigned, counterparts })
@@ -148,12 +148,12 @@ export function InventoryPage() {
         </select></label>
       </div>}
       {(error || lookupError) && <p className="module-error" role="alert">{[error, lookupError].filter(Boolean).join(' ')}</p>}
-      {view==='balances'&&productId&&roles.some(role=>['MANAGER','PURCHASING'].includes(role))&&<section className="panel">
-        <ReplenishmentPanel key={productId+'/'+warehouseId} productId={productId} warehouseId={warehouseId}/>
+      {view==='balances'&&productId&&roles.some(role=>['MANAGER','PURCHASING','SUPER_ADMIN'].includes(role))&&<section className="panel">
+        <ReplenishmentPanel key={'replenishment-'+productId+'/'+warehouseId} productId={productId} warehouseId={warehouseId}/>
         {manager&&<Link className="secondary-button" to={'/operations-research?type=WAREHOUSE&productId='+encodeURIComponent(productId)}>{tr("Plan warehouse allocation")}</Link>}
         {manager&&<Link className="secondary-button" to={'/operations-research?procurement=rebalance&productId='+encodeURIComponent(productId)}>{tr("Plan stock rebalancing")}</Link>}
         {manager&&<Link className="secondary-button" to={'/operations-research?'+new URLSearchParams({resource:'transport',productId,warehouseId})}>{tr("Multi-product distribution planning")}</Link>}
-        {manager&&<ProductCapacityRecommendation key={productId+'/'+warehouseId} productId={productId} warehouseId={warehouseId}/>}
+        {manager&&<ProductCapacityRecommendation key={'capacity-'+productId+'/'+warehouseId} productId={productId} warehouseId={warehouseId}/>}
         {manager&&<StockRiskRecommendation key={'risk-'+productId+'/'+warehouseId} productId={productId} warehouseId={warehouseId}/>}
       </section>}
       {notice && <p className="procurement-success" role="status">{localError(notice)}</p>}

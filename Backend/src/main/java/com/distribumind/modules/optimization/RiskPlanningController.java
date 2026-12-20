@@ -15,7 +15,7 @@ import static com.distribumind.modules.optimization.ProblemValidation.*;
 
 @RestController
 @RequestMapping("/api/v1/optimization/risk")
-@PreAuthorize("hasRole('MANAGER')")
+@PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
 public class RiskPlanningController {
     private final RiskPlanningService service;
     private final ForecastService forecasts;

@@ -25,7 +25,7 @@ public class EmbeddedOptimizationService {
     public record Evaluation(Scenario scenario, Result result) {}
     private record Site(String code, BigDecimal available, String unit, boolean integer) {}
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     @Transactional(readOnly=true)
     public Evaluation distribute(UUID product, BigDecimal demand, Map<String,BigDecimal> rates) {
         if (product==null || demand==null || demand.signum()<=0 || rates==null || rates.isEmpty() || rates.size()>30) {

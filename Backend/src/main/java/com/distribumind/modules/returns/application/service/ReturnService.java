@@ -83,7 +83,7 @@ public class ReturnService {
     @Transactional(readOnly = true)
     public List<EligibleLine> eligibleLines(UUID invoiceId) {
         var sites = returns.invoiceSites(invoiceId);
-        if (sites.isEmpty() || !access.assignedSites().containsAll(sites)) throw WarehouseAccess.missing();
+        if (sites.isEmpty() || (!access.hasRole("SUPER_ADMIN") && !access.assignedSites().containsAll(sites))) throw WarehouseAccess.missing();
         var invoice = billing.issuedSale(invoiceId);
         var posted = sales.read(invoice.orderId(), false).items().stream()
                 .collect(Collectors.toMap(SalesBilling.BillableLine::id, Function.identity()));
@@ -147,7 +147,7 @@ public class ReturnService {
     }
 
     public ReturnRecord approve(UUID id) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         customers.lockForOrdering(find(id, false).customerId());
         var result = find(id, true);
         UUID requester = returns.requester(id);

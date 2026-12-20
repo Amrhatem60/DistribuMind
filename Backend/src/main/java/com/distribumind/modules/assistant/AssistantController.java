@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/assistant/conversations")
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','SUPER_ADMIN','WAREHOUSE','PURCHASING','FINANCE')")
 public class AssistantController {
     private final AssistantService assistant;
     public AssistantController(AssistantService assistant) { this.assistant = assistant; }

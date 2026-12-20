@@ -14,7 +14,7 @@ import static java.math.BigDecimal.ZERO;
 import static java.math.BigDecimal.ONE;
 
 @Service
-@PreAuthorize("hasRole('MANAGER')")
+@PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
 public class RiskPlanningService {
     private final OptimizationService optimizer;
     private final AdvancedProcurementService procurement;

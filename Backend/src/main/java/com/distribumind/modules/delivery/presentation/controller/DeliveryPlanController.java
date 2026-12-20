@@ -25,7 +25,7 @@ public class DeliveryPlanController {
     public DeliveryPlanController(DeliveryPlanService service) { this.service = service; }
 
     @GetMapping("/ready-shipments")
-    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public List<com.distribumind.modules.sales.presentation.dto.ShipmentDtos.Shipment> readyShipments() {
         return service.readyShipments();
     }
@@ -41,36 +41,36 @@ public class DeliveryPlanController {
     public Plan get(@PathVariable UUID id, Authentication auth) { return service.get(id, assignedOnly(auth)); }
 
     @GetMapping("/drivers")
-    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('MANAGER','DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public List<Driver> drivers() { return service.drivers(); }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public Plan create(@Valid @RequestBody PlanRequest request) { return service.create(request); }
 
     @PostMapping("/{id}/assign")
-    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public Plan assign(@PathVariable UUID id) { return service.assign(id); }
 
     @PostMapping("/{id}/dispatch")
-    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public Plan dispatch(@PathVariable UUID id) { return service.dispatch(id); }
 
     @PatchMapping("/{id}/stops/{stopId}")
-    @PreAuthorize("hasRole('DELIVERY')")
+    @PreAuthorize("hasAnyRole('DELIVERY','SUPER_ADMIN')")
     public Plan stop(@PathVariable UUID id, @PathVariable UUID stopId, @Valid @RequestBody StopUpdate request) {
         return service.finishStop(id, stopId, request);
     }
 
     @PostMapping("/{id}/complete")
-    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public Plan complete(@PathVariable UUID id, @Valid @RequestBody(required = false) CompletionRequest request) {
         return service.complete(id, request);
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public Plan cancel(@PathVariable UUID id) { return service.cancel(id); }
 
     private boolean assignedOnly(Authentication auth) {

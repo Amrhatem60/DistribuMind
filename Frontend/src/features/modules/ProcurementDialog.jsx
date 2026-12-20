@@ -12,13 +12,13 @@ const localDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cai
 export function procurementActions(moduleKey, row, roles) {
   const actions = [{ key: 'details', label: 'View' }]
   if (moduleKey === 'goods-receipts') {
-    if (row.status === 'DRAFT' && roles.includes('WAREHOUSE')) actions.push({ key: 'post', label: 'Post receipt' })
-    if (row.status === 'POSTED' && roles.includes('WAREHOUSE')) actions.push({ key: 'corrections', label: 'Corrections and custody' })
+    if (row.status === 'DRAFT' && roles.some(role=>['WAREHOUSE','SUPER_ADMIN'].includes(role))) actions.push({ key: 'post', label: 'Post receipt' })
+    if (row.status === 'POSTED' && roles.some(role=>['WAREHOUSE','SUPER_ADMIN'].includes(role))) actions.push({ key: 'corrections', label: 'Corrections and custody' })
     return actions
   }
 
-  const purchasing = roles.includes('PURCHASING')
-  const manager = roles.includes('MANAGER')
+  const purchasing = roles.some(role=>['PURCHASING','SUPER_ADMIN'].includes(role))
+  const manager = roles.some(role=>['MANAGER','SUPER_ADMIN'].includes(role))
   const corrected = row.items.some(item => Number(item.receiptTotals?.compensatedAccepted) + Number(item.receiptTotals?.compensatedRejected) > 0)
   const needsReconciliation = row.items.some(item => item.receiptTotals?.reconciliationNeeded)
   const terminal = ['RECEIVED','CLOSED'].includes(row.status)
@@ -26,7 +26,8 @@ export function procurementActions(moduleKey, row, roles) {
   if (purchasing && !corrected && ['DRAFT','APPROVED','PARTIALLY_RECEIVED'].includes(row.status)) actions.push({ key: 'allocate', label: 'Allocate receiving quantities' })
   if (manager && (receivable(row) || terminal)) actions.push({ key: 'reviewPlan', label: 'Review receiving plan' })
   if (row.status === 'DRAFT' && purchasing) {
-    actions.push({ key: 'edit', label: 'Edit' }, { key: 'replacement', label: 'Link replacement' }, { key: 'submit', label: 'Submit' })
+    actions.push({ key: 'edit', label: 'Edit' }, { key: 'submit', label: 'Submit' })
+    if (purchasing) actions.push({ key: 'replacement', label: 'Link replacement' })
   }
   if (row.status === 'SUBMITTED' && manager) actions.push({ key: 'approve', label: 'Approve' })
   if ((purchasing || manager) && ['DRAFT', 'SUBMITTED'].includes(row.status)

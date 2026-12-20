@@ -6,10 +6,10 @@ import { apiRequest, listAllPages } from '../../services/api'
 const titles = { create: 'New return', inspect: 'Inspect return', approve: 'Approve return', receive: 'Receive return', view: 'Return details' }
 
 export function ReturnsPage() {
-  const {t:tr,error:localError,status:localStatus}=useI18n('operations')
+  const {t:tr,error:localError,status:localStatus,date}=useI18n('operations')
   const roles = useOutletContext()?.roles || []
-  const warehouse = roles.includes('WAREHOUSE')
-  const finance = roles.includes('FINANCE')
+  const warehouse = roles.some(role=>['WAREHOUSE','SUPER_ADMIN'].includes(role))
+  const finance = roles.some(role=>['FINANCE','SUPER_ADMIN'].includes(role))
   const allowed = warehouse || finance || roles.some(role => ['MANAGER', 'SALES_REP', 'SUPER_ADMIN'].includes(role))
   const [records, setRecords] = useState(null)
   const [products, setProducts] = useState([])
@@ -51,7 +51,7 @@ export function ReturnsPage() {
       <div className="table-scroll"><table className="data-table">
         <thead><tr>{['Return', 'Created', 'Items', 'Reason', 'Status', 'Actions'].map(label => <th key={label} scope="col">{tr(label)}</th>)}</tr></thead>
         <tbody>{records?.length ? records.map(record => <tr key={record.id}>
-          <td>{record.number}</td><td>{new Date(record.createdAt).toLocaleDateString(undefined, { timeZone: 'Africa/Cairo' })}</td>
+          <td>{record.number}</td><td>{date(record.createdAt)}</td>
           <td>{record.items.length}</td><td>{record.reason}</td><td>{localStatus(record.status)}</td>
           <td><div className="toolbar-actions">
             <button className="secondary-button small-button" onClick={() => open('view', record)}>{tr("View")}</button>

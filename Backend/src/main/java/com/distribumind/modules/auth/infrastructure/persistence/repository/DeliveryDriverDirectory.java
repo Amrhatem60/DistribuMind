@@ -15,8 +15,8 @@ public class DeliveryDriverDirectory implements DeliveryDrivers {
     @Override
     public List<DriverIdentity> activeDrivers() {
         return jdbc.query("""
-                SELECT u.id, u.full_name FROM users u JOIN user_roles ur ON ur.user_id = u.id
-                JOIN roles r ON ur.role_id = r.id WHERE u.is_active AND r.name = 'DELIVERY' ORDER BY u.full_name, u.id
+                SELECT DISTINCT u.id, u.full_name FROM users u JOIN user_roles ur ON ur.user_id = u.id
+                JOIN roles r ON ur.role_id = r.id WHERE u.is_active AND r.name IN ('DELIVERY','SUPER_ADMIN') ORDER BY u.full_name, u.id
                 """, (rs, row) -> new DriverIdentity(rs.getObject("id", UUID.class), rs.getString("full_name")));
     }
 }

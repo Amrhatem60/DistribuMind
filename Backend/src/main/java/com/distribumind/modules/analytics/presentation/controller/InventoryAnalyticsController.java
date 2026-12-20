@@ -31,7 +31,7 @@ public class InventoryAnalyticsController {
      * Returns inventory turnover availability and calculation status.
      */
     @GetMapping("/turnover")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','WAREHOUSE','ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','WAREHOUSE','ADMIN','SUPER_ADMIN')")
     public TurnoverMetric turnover(
             @RequestParam
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
@@ -48,7 +48,7 @@ public class InventoryAnalyticsController {
      * Returns inferred stock depletion frequency.
      */
     @GetMapping("/stockout-frequency")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','WAREHOUSE','ADMIN')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','WAREHOUSE','ADMIN','SUPER_ADMIN')")
     public List<StockoutFrequencyRow> stockoutFrequency(
             @RequestParam
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
@@ -68,7 +68,7 @@ public class InventoryAnalyticsController {
      * Compares historical baseline demand with actual demand.
      */
     @GetMapping("/forecast-vs-actual")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','WAREHOUSE','ADMIN','PURCHASING')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','WAREHOUSE','ADMIN','PURCHASING','SUPER_ADMIN')")
     public List<ForecastActualRow> forecastVsActual(
             @RequestParam
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)

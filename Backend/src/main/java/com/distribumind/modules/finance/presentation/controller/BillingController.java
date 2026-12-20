@@ -44,26 +44,26 @@ public class BillingController {
     }
 
     @GetMapping("/customers/{id}/open-invoices")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public List<Invoice> open(@PathVariable UUID id) {
         return billing.openInvoices(id);
     }
 
     @PostMapping("/invoices")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public InvoiceDetail draft(@Valid @RequestBody InvoiceRequest request) {
         return billing.createInvoice(request);
     }
 
     @PostMapping("/invoices/{id}/issue")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public InvoiceDetail issue(@PathVariable UUID id) {
         return billing.issue(id);
     }
 
     @PostMapping("/invoices/{id}/void")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public InvoiceDetail voidInvoice(@PathVariable UUID id, @Valid @RequestBody VoidRequest request) {
         return billing.voidInvoice(id, request.reason());
     }
@@ -82,47 +82,47 @@ public class BillingController {
     }
 
     @PostMapping("/payments")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public Payment payment(@RequestHeader("Idempotency-Key") UUID key, @Valid @RequestBody PaymentRequest request) {
         return billing.recordPayment(key, request);
     }
 
     @PostMapping("/payments/{id}/allocations")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public Settlement allocatePayment(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key,
                                       @Valid @RequestBody Allocation request) {
         return billing.applyPayment(key, id, request);
     }
 
     @GetMapping("/customers/{id}/credits")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public List<CustomerCredit> credits(@PathVariable UUID id) {
         return billing.customerCredits(id);
     }
 
     @PostMapping("/customer-credits/{id}/allocations")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public Settlement allocateCredit(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key,
                                      @Valid @RequestBody Allocation request) {
         return billing.applyCredit(key, id, request);
     }
 
     @GetMapping("/invoices/{id}/corrections")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public List<Correction> corrections(@PathVariable UUID id) {
         return billing.corrections(id);
     }
 
     @PostMapping("/invoices/{id}/corrections")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public Correction requestCorrection(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key,
                                         @Valid @RequestBody CorrectionRequest request) {
         return billing.requestCorrection(key, id, request);
     }
 
     @PostMapping("/invoices/{id}/corrections/{correctionId}/approve")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public Correction approveCorrection(@PathVariable UUID id, @PathVariable UUID correctionId) {
         return billing.approveCorrection(id, correctionId);
     }
