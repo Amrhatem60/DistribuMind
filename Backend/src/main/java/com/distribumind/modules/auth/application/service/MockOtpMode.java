@@ -26,6 +26,8 @@ public class MockOtpMode implements ApplicationRunner {
     private record PreviewPorts(int database, int api, int ui) {}
     private static final PreviewPorts STANDARD = new PreviewPorts(55489, 18889, 15889);
     private static final PreviewPorts ALTERNATE = new PreviewPorts(55490, 18890, 15890);
+    private static final PreviewPorts STAGE_ONE = new PreviewPorts(55506, 18906, 15906);
+    private static final PreviewPorts NEXT_DEMO = new PreviewPorts(55507, 18907, 15907);
     private static final PreviewPorts PERSISTENT_DEMO = new PreviewPorts(55492, 18892, 15892);
 
     public MockOtpMode(@Value("${phase-e.mock-otp:false}") boolean requested,
@@ -47,17 +49,20 @@ public class MockOtpMode implements ApplicationRunner {
     public void run(ApplicationArguments arguments) throws java.io.IOException {
         if (!requested) return;
         Path root = Path.of("").toAbsolutePath().normalize();
-        var ports = serverPort == PERSISTENT_DEMO.api() ? PERSISTENT_DEMO
+        var ports = serverPort == STAGE_ONE.api() ? STAGE_ONE
+                : serverPort == NEXT_DEMO.api() ? NEXT_DEMO
+                : serverPort == PERSISTENT_DEMO.api() ? PERSISTENT_DEMO
                 : serverPort == ALTERNATE.api() ? ALTERNATE : STANDARD;
-        String databaseName = ports == PERSISTENT_DEMO ? "academic_demo" : "academic_priority";
-        Path isolatedDatabases = ports == PERSISTENT_DEMO
+        boolean persistent = ports == PERSISTENT_DEMO || ports == NEXT_DEMO;
+        String databaseName = persistent ? "academic_demo" : "academic_priority";
+        Path isolatedDatabases = persistent
                 ? root.toRealPath().resolve("artifacts/academic-demo/postgresql")
                 : root.toRealPath().resolve("artifacts/academic-priority/databases");
         if (!profile.equals("phase-e-preview") || !address.equals("127.0.0.1")
                 || serverPort != ports.api()
-                || persistentDemo != (ports == PERSISTENT_DEMO)
+                || persistentDemo != persistent
                 || !url.equals("jdbc:postgresql://127.0.0.1:" + ports.database() + "/" + databaseName)
-                || !root.getFileName().toString().equals("DistribuMind-Priority")) {
+                || !root.getFileName().toString().equals(ports == STAGE_ONE || ports == NEXT_DEMO ? "DistribuMind-Next" : "DistribuMind-Priority")) {
             throw new IllegalStateException("Mock OTP requires the isolated Phase E preview configuration");
         }
         var match = jdbc.queryForObject("""
@@ -66,7 +71,9 @@ public class MockOtpMode implements ApplicationRunner {
                 """, Boolean.class, databaseName, ports.database());
         Path data = Path.of(jdbc.queryForObject("SELECT current_setting('data_directory')", String.class)).toRealPath();
         if (!Boolean.TRUE.equals(match) || !data.startsWith(isolatedDatabases)
-                || ports == PERSISTENT_DEMO && !data.equals(isolatedDatabases)
+                || persistent && !data.equals(isolatedDatabases)
+                || ports == STAGE_ONE && (!isolatedDatabases.equals(data.getParent())
+                        || !data.getFileName().toString().matches("stage1-[a-f0-9]{10}"))
                 || ports == ALTERNATE && (!isolatedDatabases.equals(data.getParent())
                         || !data.getFileName().toString().matches("bi-verify-[a-f0-9]{10}"))) {
             throw new IllegalStateException("Mock OTP requires a disposable priority database");

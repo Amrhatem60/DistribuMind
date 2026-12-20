@@ -21,21 +21,21 @@ public class AdvancedProcurementController {
     private final ProcurementForecast forecast;
     public AdvancedProcurementController(AdvancedProcurementService service,ProcurementForecast forecast){this.service=service;this.forecast=forecast;}
 
-    @PostMapping("/eoq") @PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+    @PostMapping("/eoq") @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN')")
     public EoqResult eoq(HttpServletRequest request)throws IOException{return service.eoq(read(request,EoqRequest.class));}
-    @PostMapping("/forecast-eoq") @PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+    @PostMapping("/forecast-eoq") @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN')")
     public ForecastEoqResult forecastEoq(HttpServletRequest request)throws IOException{return forecast.evaluate(read(request,ForecastEoqRequest.class));}
-    @PostMapping("/forecast-periods") @PreAuthorize("hasRole('MANAGER')")
+    @PostMapping("/forecast-periods") @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public ForecastPeriodsResult forecastPeriods(HttpServletRequest request)throws IOException{return forecast.periods(read(request,ForecastPeriodsRequest.class));}
-    @PostMapping("/supplier") @PreAuthorize("hasRole('MANAGER')")
+    @PostMapping("/supplier") @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public PurchaseResult supplier(HttpServletRequest request)throws IOException{return service.purchase(read(request,PurchaseRequest.class));}
-    @PostMapping("/periods") @PreAuthorize("hasRole('MANAGER')")
+    @PostMapping("/periods") @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public PeriodResult periods(HttpServletRequest request)throws IOException{return service.periods(read(request,PeriodRequest.class));}
-    @PostMapping("/rebalance") @PreAuthorize("hasRole('MANAGER')")
+    @PostMapping("/rebalance") @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public RebalanceResult rebalance(HttpServletRequest request)throws IOException{return service.rebalance(read(request,RebalanceRequest.class));}
-    @PostMapping("/rebalance-erp") @PreAuthorize("hasRole('MANAGER')")
+    @PostMapping("/rebalance-erp") @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public RebalanceResult rebalanceErp(HttpServletRequest request)throws IOException{return service.rebalanceErp(read(request,ErpRebalanceRequest.class));}
-    @GetMapping("/context/{productId}") @PreAuthorize("hasRole('MANAGER')")
+    @GetMapping("/context/{productId}") @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public Context context(@PathVariable UUID productId){return service.context(productId);}
 
     private static <T> T read(HttpServletRequest request,Class<T> type)throws IOException{

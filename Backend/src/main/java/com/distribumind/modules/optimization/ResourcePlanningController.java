@@ -11,7 +11,7 @@ import static com.distribumind.modules.optimization.ResourcePlanningModels.*;
 
 @RestController
 @RequestMapping("/api/v1/optimization/resources")
-@PreAuthorize("hasRole('MANAGER')")
+@PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
 public class ResourcePlanningController {
     private final ResourcePlanningService service;
     private static final JsonMapper JSON=JsonMapper.builder().addModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule()).enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS).build();

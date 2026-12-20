@@ -67,7 +67,7 @@ public class DeliveryPlanService {
 
     @Transactional(readOnly = true)
     public Plan get(UUID id, boolean assignedOnly) {
-        var plan = plans.find(id,actor(),!assignedOnly && enterprise(),access.hasRole("DELIVERY"),!assignedOnly && siteRead())
+        var plan = plans.find(id,actor(),!assignedOnly && enterprise(),(access.hasRole("DELIVERY") || access.hasRole("SUPER_ADMIN")),!assignedOnly && siteRead())
                 .orElseThrow(() -> new NotFoundException("Delivery plan not found"));
         return withDriver(plan, drivers());
     }
@@ -181,7 +181,7 @@ public class DeliveryPlanService {
     }
 
     public Plan finishStop(UUID id, UUID stopId, StopUpdate request) {
-        access.lockActiveRole("DELIVERY");
+        access.lockActiveRole(access.hasRole("SUPER_ADMIN") ? "SUPER_ADMIN" : "DELIVERY");
         plans.lockPlanning();
         var plan = get(id,true);
         if (!actor().equals(plan.driverId())) throw new NotFoundException("Delivery stop not found for this driver");
@@ -252,7 +252,7 @@ public class DeliveryPlanService {
     private boolean siteRead() { return access.hasRole("WAREHOUSE") || access.hasRole("DELIVERY_COORDINATOR"); }
 
     private Plan find(UUID id) {
-        var plan = plans.find(id,actor(),false,false,true).orElseThrow(WarehouseAccess::missing);
+        var plan = plans.find(id,actor(),access.hasRole("SUPER_ADMIN"),false,true).orElseThrow(WarehouseAccess::missing);
         for (var stop : plan.stops()) access.requireOperation(access.orderSite(stop.orderId()),"DELIVERY_COORDINATOR");
         return plan;
     }

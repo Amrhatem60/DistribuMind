@@ -26,24 +26,24 @@ public class PlanningController {
     }
 
     @PutMapping("/reorder-levels")
-    @PreAuthorize("hasAnyRole('WAREHOUSE','MANAGER')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','MANAGER','SUPER_ADMIN')")
     public ReorderLevelResponse saveReorderLevel(@jakarta.validation.Valid @RequestBody ReorderLevelRequest request) { return service.saveReorderLevel(request); }
 
     @GetMapping("/reorder-levels")
-    @PreAuthorize("hasAnyRole('WAREHOUSE','MANAGER','PURCHASING')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','MANAGER','PURCHASING','SUPER_ADMIN')")
     public List<ReorderLevelResponse> reorderLevels(@RequestParam(required=false) UUID productId,
                                                     @RequestParam(required=false) UUID warehouseId) {
         return service.getReorderLevels(productId, warehouseId);
     }
 
     @GetMapping("/alerts/low-stock")
-    @PreAuthorize("hasAnyRole('WAREHOUSE','MANAGER','PURCHASING')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','MANAGER','PURCHASING','SUPER_ADMIN')")
     public List<ReorderLevelResponse> lowStockAlerts(@RequestParam(required=false) UUID warehouseId) {
         return service.lowStockAlerts(warehouseId);
     }
 
     @GetMapping("/demand-plan")
-    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN')")
     public List<DemandPlanRow> demandPlan(
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
@@ -53,7 +53,7 @@ public class PlanningController {
     }
 
     @GetMapping("/demand-plan/insights")
-    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN')")
     public ExplanationResponse demandPlanInsights(
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,

@@ -1,3 +1,4 @@
+import { managesDecisions } from '../../services/capabilities'
 import { useI18n } from '../../i18n/LocaleProvider'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router-dom'
@@ -101,17 +102,18 @@ export function OptimizationPage() {
     }
   }
 
-  if(params.has('risk'))return roles.includes('MANAGER')?<RiskPlanningPage key={params.toString()}/>:<p role="alert">{bt("Risk planning requires Manager access.")}</p>
-  if(params.has('resource'))return roles.includes('MANAGER')?<ResourcePlanningPage key={params.toString()}/>:<p role="alert">{bt("Resource planning requires Manager access.")}</p>
-  if(params.has('procurement'))return roles.includes('MANAGER')?<AdvancedProcurementPage key={params.toString()}/>:
+  if(params.has('risk'))return managesDecisions(roles)?<RiskPlanningPage key={params.toString()}/>:<p role="alert">{bt("Risk planning requires Manager access.")}</p>
+  if(params.has('resource'))return managesDecisions(roles)?<ResourcePlanningPage key={params.toString()}/>:<p role="alert">{bt("Resource planning requires Manager access.")}</p>
+  if(params.has('procurement'))return managesDecisions(roles)?<AdvancedProcurementPage key={params.toString()}/>:
     <p role="alert">{bt("Advanced procurement scenarios require Manager access.")}</p>
   return <div className="page-enter or-workspace">
     <header className="workspace-heading">
       <div><h1>{bt("Decision Intelligence")}</h1><p>{bt("Compare feasible business decisions using verified optimization models.")}</p></div>
       <div className="or-actions">
-        {roles.includes('MANAGER')&&<Link to="/operations-research?procurement=eoq" className="primary-button">{bt("Advanced procurement & inventory")}</Link>}
-        {roles.includes('MANAGER')&&<Link to="/operations-research?resource=capacity" className="secondary-button">{bt("Capacity and resource planning")}</Link>}
-        {roles.includes('MANAGER')&&<Link to="/operations-research?risk=stress" className="secondary-button">{bt("Risk-aware business planning")}</Link>}
+        <Link className="secondary-button" to="/decision-center">{bt("Decision & Optimization Center")}</Link>
+        {managesDecisions(roles)&&<Link to="/operations-research?procurement=eoq" className="primary-button">{bt("Advanced procurement & inventory")}</Link>}
+        {managesDecisions(roles)&&<Link to="/operations-research?resource=capacity" className="secondary-button">{bt("Capacity and resource planning")}</Link>}
+        {managesDecisions(roles)&&<Link to="/operations-research?risk=stress" className="secondary-button">{bt("Risk-aware business planning")}</Link>}
         {allowed && <button type="button" className="secondary-button" aria-pressed={advanced}
           onClick={()=>setAdvanced(value=>!value)}>{advanced?bt("Business decision mode"):bt("Advanced Optimization")}</button>}
       </div>
@@ -185,7 +187,7 @@ export function OptimizationPage() {
           {error && <span className="badge danger">{bt("Solve failed")}</span>}
         </header>
         {busy ? <p role="status">{bt("Solving and checking the model…")}</p> : error
-          ? <p className="module-error" role="alert">{error}</p> : result
+          ? <p className="module-error" role="alert">{bt(error)}</p> : result
             ? <Results result={result} scenario={scenario} objectiveUnit={objectiveLabel} />
             : <div className="workspace-empty"><Calculator size={24} aria-hidden="true" />
               <strong>{bt("No solution yet")}</strong><span>{bt("Enter your inputs or load a demonstration and solve.")}</span></div>}
@@ -217,6 +219,13 @@ function Results({ result, scenario, objectiveUnit }) {
             comparison.improvementPercent != null ? percent(comparison.improvementPercent / 100) : bt('Percentage requires a positive baseline')],
         ] : []),
       ]} />
+      {['OPTIMAL','FEASIBLE'].includes(result.status)&&assignments.length>0&&<section className="or-recommendation" aria-label={bt('Recommended decision')}>
+        <h3>{bt('Recommended decision')}</h3>
+        <p>{bt(type==='EOQ'?'Review the suggested order quantity before preparing a purchase.':type==='LINEAR'?'Use the recommended product or resource quantities to review your business plan.':'Review these suggested quantities before planning actual movements.')}</p>
+        <ul>{assignments.filter(row=>row.quantity!==0).slice(0,5).map(row=><li key={row.name}><bdi>{type==='EOQ'?bt(row.name):row.name}</bdi> <strong>{format(row.quantity)} {bt(quantityUnit)}</strong></li>)}</ul>
+        {scenario.demo?<p>{bt('Demonstration only. Replace the sample inputs with your own planning evidence.')}</p>:<p>{bt('Recommendations are advisory. Confirm quantities, costs and approvals in the relevant ERP workflow.')}</p>}
+        <Link className="secondary-button" to="/decision-center">{bt('Review business decisions')}</Link>
+      </section>}
       {comparison && comparison.baselineObjective >= 0 && objective >= 0 &&
         <MetricComparison items={[{ name: bt('Objective comparison'), baselineValue: comparison.baselineObjective,
           proposedValue: objective, unit: objectiveUnit }]} />}
@@ -225,7 +234,7 @@ function Results({ result, scenario, objectiveUnit }) {
         {chart.length > 1 && <div className="or-bars" role="group" aria-label={bt("Largest quantities by magnitude")}>
           <p>{bt("Largest quantities by magnitude")}</p>
           {chart.map(row => <div key={row.name}>
-            <span title={row.name}>{row.name}</span>
+            <span title={row.name}>{bt(row.name)}</span>
             <progress aria-label={`${row.name}, absolute quantity`} value={Math.abs(row.quantity)} max={Math.abs(chart[0].quantity)} />
             <strong>{format(row.quantity)}</strong>
           </div>)}
@@ -235,7 +244,7 @@ function Results({ result, scenario, objectiveUnit }) {
           ...(routes ? ['Source', 'Demand'] : []), bt('Quantity ({unit})',{unit:bt(quantityUnit)}),
           ...(showContribution ? [bt('{metric} ({unit})',{metric:bt(type==='LINEAR'?'Objective contribution':'Cost'),unit:objectiveUnit})] : []),
         ]} rows={assignments.map((row, index) => [
-          row.name, ...(routes ? [routes[index].source, routes[index].demand] : []), format(row.quantity),
+          type==='EOQ'?bt(row.name):row.name, ...(routes ? [routes[index].source, routes[index].demand] : []), format(row.quantity),
           ...(showContribution ? [format(row.contribution)] : []),
         ])} />
       </section>
@@ -244,7 +253,7 @@ function Results({ result, scenario, objectiveUnit }) {
         <p className="or-hint">{bt("Slack is the distance to the nearest specified bound.")}</p>
         <ResultsTable label={bt("Constraint utilization")} headers={['Constraint', 'Activity', 'Lower', 'Upper', 'Slack', 'Upper bound used']}
           rows={constraints.map(row => [
-            row.name, format(row.activity), format(row.lower), format(row.upper), format(row.slack),
+            bt(row.name), format(row.activity), format(row.lower), format(row.upper), format(row.slack),
             row.upper > 0 && row.activity >= 0 ? percent(row.activity / row.upper) : '—',
           ])} />
       </section>}

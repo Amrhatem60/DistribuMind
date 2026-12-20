@@ -30,33 +30,33 @@ public class ReturnController {
     public ReturnRecord get(@PathVariable UUID id, Authentication auth) { return service.get(id, scoped(auth)); }
 
     @GetMapping("/eligible-invoices")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public List<InvoiceReference> eligibleInvoices(@RequestParam(defaultValue = "0") @Min(0) int page,
                                                   @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return service.eligibleInvoices(page, size);
     }
 
     @GetMapping("/eligible-invoices/{id}")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public List<EligibleLine> eligibleLines(@PathVariable UUID id) { return service.eligibleLines(id); }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public ReturnRecord create(@Valid @RequestBody Request request) { return service.create(request); }
 
     @PostMapping("/{id}/inspect")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public ReturnRecord inspect(@PathVariable UUID id, @Valid @RequestBody Inspection inspection) {
         return service.inspect(id, inspection);
     }
 
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public ReturnRecord approve(@PathVariable UUID id) { return service.approve(id); }
 
     @PostMapping("/{id}/receive")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public ReturnRecord receive(@PathVariable UUID id) { return service.receive(id); }
 
     private boolean scoped(Authentication auth) {

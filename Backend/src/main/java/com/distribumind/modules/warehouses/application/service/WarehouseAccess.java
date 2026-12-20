@@ -57,6 +57,12 @@ public class WarehouseAccess {
     }
 
     public void requireOperation(UUID site, String role) {
+        if (hasRole("SUPER_ADMIN") && List.of("WAREHOUSE","DELIVERY_COORDINATOR","PURCHASING").contains(role)) {
+            lockActiveRole("SUPER_ADMIN");
+            requireReady(lockSite(site));
+            if (!role.equals("PURCHASING")) privilegedEvidence(site);
+            return;
+        }
         lockActiveRole(role);
         boolean ready = lockSite(site);
         if (!assignedSites().contains(site)) {
@@ -66,6 +72,11 @@ public class WarehouseAccess {
     }
 
     public UUID assignmentId(UUID site, boolean primaryOnly) {
+        if (hasRole("SUPER_ADMIN")) {
+            lockActiveRole("SUPER_ADMIN");
+            requireReady(lockSite(site));
+            return privilegedEvidence(site);
+        }
         return jdbc.queryForList("""
                 SELECT id FROM warehouse_assignments WHERE warehouse_id=? AND user_id=? AND ends_at IS NULL
                 AND (NOT ? OR kind='PRIMARY_MANAGER') ORDER BY kind DESC LIMIT 1
@@ -73,6 +84,10 @@ public class WarehouseAccess {
     }
 
     public boolean canOperate(UUID site, boolean primaryOnly) {
+        if (hasRole("SUPER_ADMIN")) {
+            return Boolean.TRUE.equals(jdbc.queryForObject(
+                    "SELECT EXISTS(SELECT 1 FROM warehouses WHERE id=? AND active AND operational_active)", Boolean.class, site));
+        }
         return hasRole("WAREHOUSE") && Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1 FROM current_warehouse_assignments a JOIN warehouses w ON w.id=a.warehouse_id
@@ -83,6 +98,7 @@ public class WarehouseAccess {
 
     public void requirePrimary(UUID site) {
         requireOperation(site, "WAREHOUSE");
+        if (hasRole("SUPER_ADMIN")) return;
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM current_warehouse_assignments
                                WHERE warehouse_id = ? AND user_id = ? AND kind = 'PRIMARY_MANAGER')
@@ -91,8 +107,38 @@ public class WarehouseAccess {
         }
     }
 
+    private UUID privilegedEvidence(UUID site) {
+        UUID user = actor();
+        jdbc.update("""
+                INSERT INTO warehouse_assignments(warehouse_id,user_id,kind,assigned_by,assignment_reason)
+                VALUES (?,?,'SUPER_ADMIN_ACCESS',?,'Company-wide Super Admin authority for warehouse operation')
+                ON CONFLICT (warehouse_id,user_id,kind) WHERE ends_at IS NULL DO NOTHING
+                """,site,user,user);
+        return jdbc.queryForObject("""
+                SELECT id FROM warehouse_assignments WHERE warehouse_id=? AND user_id=?
+                  AND kind='SUPER_ADMIN_ACCESS' AND ends_at IS NULL
+                """,UUID.class,site,user);
+    }
+
     public void requireCommercialSite(UUID site) {
         requireReady(lockSite(site));
+    }
+
+    public String lockCommercialCapability(String requiredRole) {
+        String actual = hasRole("SUPER_ADMIN") && List.of("MANAGER","FINANCE","PURCHASING").contains(requiredRole)
+                ? "SUPER_ADMIN" : requiredRole;
+        lockActiveRole(actual);
+        return actual;
+    }
+
+    /** Used only for operations whose evidence records the actor directly, without requiring an assignment ID. */
+    public void requireCompanyOperation(UUID site, String functionalRole) {
+        if (hasRole("SUPER_ADMIN") && List.of("PURCHASING","WAREHOUSE").contains(functionalRole)) {
+            lockActiveRole("SUPER_ADMIN");
+            requireReady(lockSite(site));
+        } else {
+            requireOperation(site, functionalRole);
+        }
     }
 
     public void lockActiveRole(String role) {

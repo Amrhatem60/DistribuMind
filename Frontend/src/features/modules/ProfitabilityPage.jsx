@@ -34,7 +34,7 @@ export function ProfitabilityPage() {
         <label>{t("To")}<input type="date" value={period.to} onChange={event => setPeriod({ ...period, to: event.target.value })} /></label>
         <p>{t("Costs use the warehouse weighted-average cost recorded at issue.")}</p>
       </div>
-      {error && <p className="module-error" role="alert">{error}</p>}
+      {error && <p className="module-error" role="alert">{t(error)}</p>}
       {!report && !error && <p role="status">{period.from && period.to ? t("Loading profitability…") : t("Select both period dates.")}</p>}
       {report && <>
         <div className="module-summary">

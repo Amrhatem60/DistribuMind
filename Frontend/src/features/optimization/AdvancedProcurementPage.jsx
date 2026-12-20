@@ -51,13 +51,13 @@ function example(mode){
     {name:'B',available:5,demand:80,authorizedIncoming:10,buffer:5}],lanes:[{source:'A',destination:'B',cost:2,capacity:40}]}
 }
 const fmt=new Intl.NumberFormat('en-EG',{maximumFractionDigits:4})
-const display=v=>v==null?'Unavailable':typeof v==='number'?fmt.format(v):String(v)
+const display=v=>v==null?'—':typeof v==='number'?fmt.format(v):String(v)
 function Field({field,value,change,disabled=false}){
-  const {t:bt}=useI18n('biSuite')
+  const {t:bt,field:fieldLabel}=useI18n('biSuite')
   const [key,label,type,optional]=field
   return <label className={type==='check'?'ap-check':''}>{bt(label)}
     {Array.isArray(type)?<select name={key} value={value} disabled={disabled} onChange={e=>change(key,e.target.value)}>
-      {type.map(option=><option key={option} value={option}>{option.replaceAll('_',' ')}</option>)}</select>
+      {type.map(option=><option key={option} value={option}>{fieldLabel(option)}</option>)}</select>
       :type==='check'?<input type="checkbox" name={key} checked={!!value} onChange={e=>change(key,e.target.checked)} disabled={disabled}/>
         :<input name={key} type={type} value={value??''} required={!optional&&!disabled} disabled={disabled}
           step={type==='number'?'any':undefined} min={type==='number'?0:undefined} maxLength={type==='text'?80:undefined}
@@ -65,16 +65,16 @@ function Field({field,value,change,disabled=false}){
   </label>
 }
 function DataTable({title,rows:items}){
-  const {t:bt}=useI18n('biSuite')
+  const {t:bt,field:fieldLabel}=useI18n('biSuite')
   if(!items?.length)return null
   const fields=Object.keys(items[0])
-  return <section className="ap-block"><h3>{bt(title)}</h3><div className="table-scroll" tabIndex={0} role="region" aria-label={title}>
-    <table className="data-table"><thead><tr>{fields.map(field=><th key={field}>{field.replace(/([A-Z])/g,' $1')}</th>)}</tr></thead>
-      <tbody>{items.map((item,index)=><tr key={index}>{fields.map(field=><td key={field}>{display(item[field])}</td>)}</tr>)}</tbody></table>
+  return <section className="ap-block"><h3>{bt(title)}</h3><div className="table-scroll" tabIndex={0} role="region" aria-label={bt(title)}>
+    <table className="data-table"><thead><tr>{fields.map(field=><th key={field}>{fieldLabel(field)}</th>)}</tr></thead>
+      <tbody>{items.map((item,index)=><tr key={index}>{fields.map(field=><td key={field}>{item[field]==null?bt("Unavailable"):typeof item[field]==="boolean"?fieldLabel(item[field]):display(item[field])}</td>)}</tr>)}</tbody></table>
   </div></section>
 }
 function Result({result,mode,form}){
-  const {t:bt}=useI18n('biSuite')
+  const {t:bt,field:fieldLabel}=useI18n('biSuite')
   const forecast=result.forecast
   const data=forecast?result.optimization:result
   const solved=data?.solver||data
@@ -83,33 +83,33 @@ function Result({result,mode,form}){
     mode==='rebalance'&&data?.baselineShortage!=null?[data.baselineShortage,data.remainingShortage]:
     solved?.comparison?[solved.comparison.baselineObjective,solved.objective]:null
   const evaluated=forecast?.result.models?.find(model=>model.name===forecast.result.selectedModel)
-  return <section className="panel ap-results" aria-label="Advanced planning results">
-    <h2>Verified advisory result</h2>
-    {forecast&&<p className="ap-notice">{bt("Forecast source ·")+" "}{forecast.product.name} · {forecast.result.status} · {forecast.result.confidence} · {forecast.result.selectedModel||bt("Model unavailable")} · {forecast.target} · generated {result.generatedAt}</p>}
-    {!data?<p role="status">The selected forecast is unavailable or limited. Supply a clearly labeled manual planning assumption or improve history.</p>:<>
-      <p role="status" className="ap-status">{solved.status} · {solved.message}</p>
-      <dl className="ap-kpis">{(mode==='eoq'&&data.recommended?Object.entries(data.recommended):entries).map(([key,value])=><div key={key}><dt>{key.replace(/([A-Z])/g,' $1')}</dt><dd>{display(value)}</dd></div>)}</dl>
-      {mode==='eoq'&&<><p>Unconstrained EOQ: {display(data.unconstrained)} · Savings: {display(data.savings)} · Reorder point: {display(data.reorderPoint)}</p>
-        {data.baseline&&<DataTable title="Comparable baseline" rows={[data.baseline]}/>}
+  return <section className="panel ap-results" aria-label={bt("Advanced planning results")}>
+    <h2>{bt("Verified advisory result")}</h2>
+    {forecast&&<p className="ap-notice">{bt("Forecast source ·")+" "}{forecast.product.name} · {fieldLabel(forecast.result.status)} · {fieldLabel(forecast.result.confidence)} · {bt(forecast.result.selectedModel||'Model unavailable')} · {forecast.target}{" "+bt("· generated")+" "}{result.generatedAt}</p>}
+    {!data?<p role="status">{bt("The selected forecast is unavailable or limited. Supply a clearly labeled manual planning assumption or improve history.")}</p>:<>
+      <p role="status" className="ap-status">{fieldLabel(solved.status)} · {bt(solved.message)}</p>
+      <dl className="ap-kpis">{(mode==='eoq'&&data.recommended?Object.entries(data.recommended):entries).map(([key,value])=><div key={key}><dt>{fieldLabel(key)}</dt><dd>{value==null?bt('Unavailable'):display(value)}</dd></div>)}</dl>
+      {mode==='eoq'&&<><p>{bt("Unconstrained EOQ:")+" "}{display(data.unconstrained)}{" "+bt("· Savings:")+" "}{display(data.savings)}{" "+bt("· Reorder point:")+" "}{display(data.reorderPoint)}</p>
+        {data.baseline&&<DataTable title={bt("Comparable baseline")} rows={[data.baseline]}/>}
         {data.utilization&&<DataTable title={bt("Constraint utilization")} rows={[data.utilization]}/>}</>}
-      {solved.objective!=null&&mode!=='eoq'&&<p className="ap-notice">Total modeled objective · EGP {display(solved.objective)}{solved.comparison&&' · Savings EGP '+display(solved.comparison.improvement)}</p>}
-      {comparison&&comparison.every(Number.isFinite)&&<section className="ap-block ap-inventory-bars" aria-label="Baseline and optimized comparison">
-        <h3>{mode==='rebalance'?'Remaining shortage comparison':'Comparable cost (EGP)'}</h3>
-        {comparison.map((value,index)=><div key={index}><span>{index?'Optimized':bt("Baseline")}</span><progress aria-label={index?'Optimized':bt("Baseline")} max={Math.max(1,...comparison)} value={value}/><b>{display(value)}</b></div>)}
+      {solved.objective!=null&&mode!=='eoq'&&<p className="ap-notice">{bt("Total modeled objective · EGP")+" "}{display(solved.objective)}{solved.comparison&&' · '+bt('Savings')+' EGP '+display(solved.comparison.improvement)}</p>}
+      {comparison&&comparison.every(Number.isFinite)&&<section className="ap-block ap-inventory-bars" aria-label={bt("Baseline and optimized comparison")}>
+        <h3>{bt(mode==='rebalance'?'Remaining shortage comparison':'Comparable cost (EGP)')}</h3>
+        {comparison.map((value,index)=><div key={index}><span>{bt(index?'Optimized':'Baseline')}</span><progress aria-label={bt(index?'Optimized':'Baseline')} max={Math.max(1,...comparison)} value={value}/><b>{display(value)}</b></div>)}
       </section>}
-      <DataTable title="Selected supplier orders" rows={data.orders}/>{data.orders?.length>0&&new Set(data.orders.map(row=>row.product)).size===1&&<Link className="secondary-button" to="/operations-research?resource=capacity" state={{resourceContext:{quantity:data.orders.reduce((sum,row)=>sum+row.quantity,0),unit:data.orders[0].unit,label:'Phase 1 purchase plan - hypothetical capacity evaluation',product:data.orders[0].product}}}>Evaluate this purchase plan against capacity</Link>}{mode==='supplier'&&form.products.length===1&&data.orders?.length>0&&<Link className="secondary-button" to="/operations-research?risk=stress" state={{riskContext:{plan:riskFromPurchase(form,data.orders)}}}>Stress-test this purchase plan</Link>}<DataTable title="Purchasing schedule" rows={data.schedule}/>
-      {data.schedule?.length>0&&<div className="ap-inventory-bars" aria-label="Projected ending inventory by period">
+      <DataTable title={bt("Selected supplier orders")} rows={data.orders}/>{data.orders?.length>0&&new Set(data.orders.map(row=>row.product)).size===1&&<Link className="secondary-button" to="/operations-research?resource=capacity" state={{resourceContext:{quantity:data.orders.reduce((sum,row)=>sum+row.quantity,0),unit:data.orders[0].unit,label:'Phase 1 purchase plan - hypothetical capacity evaluation',product:data.orders[0].product}}}>{bt("Evaluate this purchase plan against capacity")}</Link>}{mode==='supplier'&&form.products.length===1&&data.orders?.length>0&&<Link className="secondary-button" to="/operations-research?risk=stress" state={{riskContext:{plan:riskFromPurchase(form,data.orders)}}}>{bt("Stress-test this purchase plan")}</Link>}<DataTable title={bt("Purchasing schedule")} rows={data.schedule}/>
+      {data.schedule?.length>0&&<div className="ap-inventory-bars" aria-label={bt("Projected ending inventory by period")}>
         {data.schedule.map(row=><div key={row.period}><span>{row.period}</span><progress max={Math.max(1,...data.schedule.map(item=>item.endingInventory))} value={row.endingInventory}/><b>{display(row.endingInventory)}</b></div>)}</div>}
-      <DataTable title="Suggested transfers" rows={data.transfers}/>{mode==='rebalance'&&data.transfers?.length>0&&<RedistributionRiskReview base={{unit:form.unit,integer:form.integer,sites:form.sites.map(({name,available,demand,authorizedIncoming,buffer})=>({name,available,demand,authorizedIncoming,buffer})),lanes:form.lanes}} transfers={data.transfers}/>}<DataTable title="Projected warehouse balances" rows={data.balances}/>
-      {solved.comparison&&<DataTable title="Verified feasible baseline" rows={[solved.comparison]}/>}
+      <DataTable title={bt("Suggested transfers")} rows={data.transfers}/>{mode==='rebalance'&&data.transfers?.length>0&&<RedistributionRiskReview base={{unit:form.unit,integer:form.integer,sites:form.sites.map(({name,available,demand,authorizedIncoming,buffer})=>({name,available,demand,authorizedIncoming,buffer})),lanes:form.lanes}} transfers={data.transfers}/>}<DataTable title={bt("Projected warehouse balances")} rows={data.balances}/>
+      {solved.comparison&&<DataTable title={bt("Verified feasible baseline")} rows={[solved.comparison]}/>}
       <DataTable title={bt("Constraint utilization")} rows={solved.constraints}/>
       {!!solved.warnings?.length&&<ul>{solved.warnings.map(note=><li key={note}>{bt(note)}</li>)}</ul>}
-      <details open><summary>Planning assumptions and limits</summary><ul>{data.assumptions?.map(note=><li key={note}>{bt(note)}</li>)}</ul></details>
+      <details open><summary>{bt("Planning assumptions and limits")}</summary><ul>{data.assumptions?.map(note=><li key={note}>{bt(note)}</li>)}</ul></details>
     </>}
-    {forecast&&<details><summary>Forecast evidence</summary>
-      <p>{forecast.warehouses.map(warehouse=>warehouse.name).join(', ')} | {forecast.product.unit} | History {forecast.result.fitFrom||bt("Unavailable")}{" "+bt("to")+" "}{forecast.result.fitThrough||bt("Unavailable")} | Forecast {forecast.result.forecast?.[0]?.date||bt("Unavailable")}{" "+bt("to")+" "}{forecast.result.forecast?.at(-1)?.through||bt("Unavailable")}</p>
-      {evaluated&&<p>Evaluation | MAE {display(evaluated.mae)} | RMSE {display(evaluated.rmse)} | WAPE {display(evaluated.wape)}%</p>}
-      <p>History quality: {forecast.quality.observedDays} observed, {forecast.quality.missingDays} missing. Confirmed unreserved: {display(forecast.commitments.unreservedDemand)}. Authorized incoming: {display(forecast.commitments.authorizedIncoming)}.</p>
+    {forecast&&<details><summary>{bt("Forecast evidence")}</summary>
+      <p>{forecast.warehouses.map(warehouse=>warehouse.name).join(', ')} | {forecast.product.unit}{" "+bt("| History")+" "}{forecast.result.fitFrom||bt("Unavailable")}{" "+bt("to")+" "}{forecast.result.fitThrough||bt("Unavailable")}{" "+bt("| Forecast")+" "}{forecast.result.forecast?.[0]?.date||bt("Unavailable")}{" "+bt("to")+" "}{forecast.result.forecast?.at(-1)?.through||bt("Unavailable")}</p>
+      {evaluated&&<p>{bt("Evaluation | MAE")+" "}{display(evaluated.mae)}{" "+bt("| RMSE")+" "}{display(evaluated.rmse)}{" "+bt("| WAPE")+" "}{display(evaluated.wape)}%</p>}
+      <p>{bt("History quality:")+" "}{forecast.quality.observedDays}{" "+bt("observed,")+" "}{forecast.quality.missingDays}{" "+bt("missing. Confirmed unreserved:")+" "}{display(forecast.commitments.unreservedDemand)}{bt(". Authorized incoming:")+" "}{display(forecast.commitments.authorizedIncoming)}.</p>
       <ul>{forecast.limitations.map(note=><li key={note}>{bt(note)}</li>)}</ul>
     </details>}
   </section>
@@ -188,44 +188,44 @@ export function AdvancedProcurementPage(){
     finally{if(!controller.signal.aborted)setBusy(false)}
   }
   return <div className="page-enter ap-workspace">
-    <header className="workspace-heading"><div><h1>Advanced procurement &amp; inventory planning</h1><p>Verified advisory purchasing and stock decisions.</p></div><Link to="/operations-research" className="secondary-button">{bt("Decision Intelligence")}</Link></header>
+    <header className="workspace-heading"><div><h1>{bt("Advanced procurement & inventory planning")}</h1><p>{bt("Verified advisory purchasing and stock decisions.")}</p></div><Link to="/operations-research" className="secondary-button">{bt("Decision Intelligence")}</Link></header>
     <nav className="decision-objectives">{Object.entries(modes).map(([key,label])=><button key={key} type="button" aria-pressed={mode===key} onClick={()=>switchMode(key)}>{bt(label)}</button>)}</nav>
     <form onSubmit={solve} className="panel ap-form">
-      <div className="ap-block-heading"><h2>Scenario assumptions</h2><button type="button" className="secondary-button"
-        onClick={()=>{clear();setSource('MANUAL');setContext(null);setBaseline('');setErpRebalance(false);setForm(example(mode))}}>Load synthetic reference</button></div>
+      <div className="ap-block-heading"><h2>{bt("Scenario assumptions")}</h2><button type="button" className="secondary-button"
+        onClick={()=>{clear();setSource('MANUAL');setContext(null);setBaseline('');setErpRebalance(false);setForm(example(mode))}}>{bt("Load synthetic reference")}</button></div>
       <div className="ap-context">
-        <label>Product context<select value={product} onChange={e=>{clear();setContext(null);setProduct(e.target.value);if(erpRebalance)setForm(fresh(mode));setErpRebalance(false)}}><option value="">{bt("Choose product")}</option>
+        <label>{bt("Product context")}<select value={product} onChange={e=>{clear();setContext(null);setProduct(e.target.value);if(erpRebalance)setForm(fresh(mode));setErpRebalance(false)}}><option value="">{bt("Choose product")}</option>
           {options?.products.map(row=><option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}</select></label>
         <label>{bt("Warehouse")}<select value={site} onChange={e=>{clear();setSite(e.target.value)}}><option value="">{bt("Choose warehouse")}</option>
           {options?.warehouses.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-        {['supplier','rebalance'].includes(mode)&&<button type="button" className="secondary-button" disabled={!product||busy} onClick={loadContext}>Read ERP evidence</button>}
-        {['eoq','periods'].includes(mode)&&<label>Demand source<select value={source} onChange={e=>{clear();setSource(e.target.value);if(e.target.value==='FORECAST'&&mode==='periods')resizePeriods(periodDays,horizon)}}>
-          <option value="MANUAL">Explicit planning assumptions</option><option value="FORECAST">Fresh evaluated forecast</option></select></label>}
+        {['supplier','rebalance'].includes(mode)&&<button type="button" className="secondary-button" disabled={!product||busy} onClick={loadContext}>{bt("Read ERP evidence")}</button>}
+        {['eoq','periods'].includes(mode)&&<label>{bt("Demand source")}<select value={source} onChange={e=>{clear();setSource(e.target.value);if(e.target.value==='FORECAST'&&mode==='periods')resizePeriods(periodDays,horizon)}}>
+          <option value="MANUAL">{bt("Explicit planning assumptions")}</option><option value="FORECAST">{bt("Fresh evaluated forecast")}</option></select></label>}
         {source==='FORECAST'&&<label>{bt("Forecast horizon")}<select value={horizon} onChange={e=>{setHorizon(Number(e.target.value));if(mode==='periods')resizePeriods(periodDays,Number(e.target.value));else clear()}}>{[30,90].map(days=><option key={days} value={days}>{days}{" "+bt("days")}</option>)}</select></label>}
-        {source==='FORECAST'&&mode==='periods'&&<label>Planning periods<select value={periodDays} onChange={e=>{setPeriodDays(Number(e.target.value));resizePeriods(Number(e.target.value),horizon)}}><option value={7}>{bt("Weekly")}</option><option value={30}>Thirty-day</option></select></label>}
+        {source==='FORECAST'&&mode==='periods'&&<label>{bt("Planning periods")}<select value={periodDays} onChange={e=>{setPeriodDays(Number(e.target.value));resizePeriods(Number(e.target.value),horizon)}}><option value={7}>{bt("Weekly")}</option><option value={30}>{bt("Thirty-day")}</option></select></label>}
       </div>
-      {context&&<section className="ap-evidence"><p>{context.sku} · {context.name} · stock read {context.generatedAt}</p>
-        <DataTable title="Recorded supplier prices (historical, verify eligibility)" rows={context.suppliers.map(row=>({name:row.name,recordedUnitCost:row.recordedUnitCost,source:row.source}))}/>
-        <DataTable title="Current stock evidence" rows={context.stock.map(row=>({name:row.name,physical:row.physical,reserved:row.reserved,available:row.available,
+      {context&&<section className="ap-evidence"><p>{context.sku} · {context.name}{" "+bt("· stock read")+" "}{context.generatedAt}</p>
+        <DataTable title={bt("Recorded supplier prices (historical, verify eligibility)")} rows={context.suppliers.map(row=>({name:row.name,recordedUnitCost:row.recordedUnitCost,source:row.source}))}/>
+        <DataTable title={bt("Current stock evidence")} rows={context.stock.map(row=>({name:row.name,physical:row.physical,reserved:row.reserved,available:row.available,
           confirmedUnreserved:row.confirmedUnreserved,authorizedIncoming:row.authorizedIncoming}))}/>
-        <button className="secondary-button" type="button" onClick={importStock}>Use ERP values as planning inputs</button>
+        <button className="secondary-button" type="button" onClick={importStock}>{bt("Use ERP values as planning inputs")}</button>
       </section>}
-      <p className="ap-note">Enter all required costs and constraints explicitly. Zero is an assumption only when entered. Results are advisory.</p>
-      {erpRebalance&&<p className="ap-notice">ERP availability and confirmed commitments are revalidated on solve. Enter modeled incoming amounts no greater than approved authority.</p>}
-      {mode==='eoq'&&assumption&&<p className="ap-notice">Hypothetical source · {assumption.label}. Review assumptions before calculating.</p>}
+      <p className="ap-note">{bt("Enter all required costs and constraints explicitly. Zero is an assumption only when entered. Results are advisory.")}</p>
+      {erpRebalance&&<p className="ap-notice">{bt("ERP availability and confirmed commitments are revalidated on solve. Enter modeled incoming amounts no greater than approved authority.")}</p>}
+      {mode==='eoq'&&assumption&&<p className="ap-notice">{bt("Hypothetical source ·")+" "}{assumption.label}{bt(". Review assumptions before calculating.")}</p>}
       <div className="ap-fields">{specs[mode].map(field=><Field key={field[0]} field={field} value={form[field[0]]} change={change}
         disabled={source==='FORECAST'&&['annualDemand','unit','openingAvailable'].includes(field[0])}/>)}</div>
-      {sections[mode].map(key=><section key={key} className="ap-block"><div className="ap-block-heading"><h3>{key}</h3>
-        <button type="button" className="secondary-button" disabled={source==='FORECAST'&&key==='periods'||erpRebalance&&key==='sites'} onClick={()=>change(key,[...form[key],empty(rows[key])])}>Add row</button></div>
+      {sections[mode].map(key=><section key={key} className="ap-block"><div className="ap-block-heading"><h3>{bt(key.charAt(0).toUpperCase()+key.slice(1))}</h3>
+        <button type="button" className="secondary-button" disabled={source==='FORECAST'&&key==='periods'||erpRebalance&&key==='sites'} onClick={()=>change(key,[...form[key],empty(rows[key])])}>{bt("Add row")}</button></div>
         {form[key].map((row,index)=><div key={index} className="ap-row"><div className="ap-fields">{rows[key].map(field=><Field key={field[0]} field={field} value={row[field[0]]}
           disabled={source==='FORECAST'&&key==='periods'&&['label','demand'].includes(field[0])||erpRebalance&&key==='sites'&&['name','available'].includes(field[0])}
           change={(name,value)=>change(key,form[key].map((item,i)=>i===index?{...item,[name]:value}:item))}/>)}</div>
-          {form[key].length>1&&!(source==='FORECAST'&&key==='periods')&&<button className="secondary-button" type="button" onClick={()=>change(key,form[key].filter((_,i)=>i!==index))}>Remove row {index+1}</button>}</div>)}
+          {form[key].length>1&&!(source==='FORECAST'&&key==='periods')&&<button className="secondary-button" type="button" onClick={()=>change(key,form[key].filter((_,i)=>i!==index))}>{bt("Remove row")+" "}{index+1}</button>}</div>)}
       </section>)}
-      {['supplier','periods'].includes(mode)&&<label>Optional baseline quantities (comma-separated, row order)<input value={baseline} onChange={e=>{clear();setBaseline(e.target.value)}}/></label>}
-      <button className="primary-button" disabled={busy}>{busy?bt("Evaluating…"):'Calculate verified plan'}</button>
+      {['supplier','periods'].includes(mode)&&<label>{bt("Optional baseline quantities (comma-separated, row order)")}<input value={baseline} onChange={e=>{clear();setBaseline(e.target.value)}}/></label>}
+      <button className="primary-button" disabled={busy}>{bt(busy?'Evaluating…':'Calculate verified plan')}</button>
     </form>
-    {error&&<p className="module-error" role="alert">{error}</p>}
+    {error&&<p className="module-error" role="alert">{bt(error)}</p>}
     {result&&<Result result={result} mode={mode} form={form}/> }
   </div>
 }

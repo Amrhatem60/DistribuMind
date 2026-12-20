@@ -14,23 +14,23 @@ public class ReplacementCommitmentController {
     public ReplacementCommitmentController(ReplacementCommitments service) { this.service=service; }
 
     @GetMapping("/purchase-orders/{order}/replacement-reviewers")
-    @PreAuthorize("hasRole('PURCHASING')")
+    @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
     public java.util.List<ReplacementCommitments.Reviewer> eligible(@PathVariable UUID order) {
         return service.eligibleReviewers(order);
     }
 
     @PostMapping("/purchase-orders/{order}/replacement-links")
-    @PreAuthorize("hasRole('PURCHASING')")
+    @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
     public ReplacementCommitments.Link link(@PathVariable UUID order,@Valid @RequestBody ReplacementCommitments.Request request) {
         return service.propose(order,request);
     }
 
     @GetMapping("/replacement-reviews")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public java.util.List<ReplacementCommitments.Link> queue() { return service.financeQueue(); }
 
     @PostMapping("/replacement-reviews/{line}")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public ReplacementCommitments.Link verify(@PathVariable UUID line,@Valid @RequestBody ReplacementCommitments.Evidence evidence) {
         return service.verify(line,evidence);
     }

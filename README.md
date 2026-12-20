@@ -1,5 +1,12 @@
 # DistribuMind
 
+## Academic release
+
+This release includes integrated ERP workflows, scoped role authorization, bilingual Arabic/English UX, forecasting, decision intelligence, and advisory optimization. Local development uses the [backend](Backend/README.md), [frontend](Frontend/README.md), and [AI service](AI-Service/README.md) instructions and the corresponding `.env.example` templates. The academic AI runtime uses Mock AI and local Mock OTP.
+
+The persistent demonstration is a separately provisioned, verified synthetic dataset copy. Its database, credentials, build artifacts and media are excluded from Git. To start the approved local demonstration, use the `DistribuMind-Next` checkout with the verified `artifacts/academic-demo` copy and validated PostgreSQL 16 binaries. Copy `stage-env.example.cmd` to a local file outside the repository, adjust its paths, and set `DISTRIBUMIND_STAGE_ENV` to that file. The existing academic machine keeps its default `D:\Dev\DistribuMind-Workspace\stage-env.cmd`. The runtime checks its isolated data directory and dataset markers before starting. `START_DEMO.cmd` opens http://127.0.0.1:15907/login; `STOP_DEMO.cmd` stops only its owned services. On-screen Mock OTP is restricted to the validated local demonstration configuration. A clean clone uses ordinary development startup until an authorized academic copy is provisioned. Commercial deployment and advanced Stage 4 logistics remain deferred.
+
+
 Phase 2 documentation: [Windows CMD startup and Claude setup](DISTRIBUMIND_AI_INTEGRATION_GUIDE.md), [UI redesign](DISTRIBUMIND_UI_UX_REDESIGN_REPORT.md), [analytics definitions](DISTRIBUMIND_ANALYTICS_METRICS.md) and [test evidence](DISTRIBUMIND_TESTING_REPORT.md).
 
 Phase 2.1: [stabilization handover](DISTRIBUMIND_PHASE2_1_HANDOVER.md), [acceptance test matrix](DISTRIBUMIND_PHASE2_1_TEST_MATRIX.md), and [isolated verification startup](verification/phase21/README.md).

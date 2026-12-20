@@ -50,7 +50,7 @@ public class PlanningService {
             WHERE (CAST(? AS UUID) IS NULL OR r.product_id=?) AND (CAST(? AS UUID) IS NULL OR r.warehouse_id=?) AND (? OR EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=r.warehouse_id))
             ORDER BY r.warehouse_id,r.product_id
             """, (rs, n) -> reorderLevel(rs),
-            productId, productId, warehouseId, warehouseId,access.hasRole("MANAGER"),access.actor());
+            productId, productId, warehouseId, warehouseId,(access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN")),access.actor());
     }
 
     @Transactional(readOnly = true)
@@ -117,6 +117,6 @@ public class PlanningService {
                     rs.getString("warehouse_name"),total,average,onHand,suggested,from,to,coverageDays,
                     "ISSUE_OUT stock movements are a demand proxy. Invoiced units are reported separately.",
                     rs.getBigDecimal("invoiced_units"));
-            }, from, to, warehouseId, warehouseId,access.hasRole("MANAGER"),access.actor(),from,to,warehouseId,warehouseId,access.hasRole("MANAGER"),access.actor(),limit);
+            }, from, to, warehouseId, warehouseId,(access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN")),access.actor(),from,to,warehouseId,warehouseId,(access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN")),access.actor(),limit);
     }
 }

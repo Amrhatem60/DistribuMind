@@ -63,7 +63,10 @@ public class WarehouseService {
     public record SiteOption(UUID id,String code,String name) {}
     @Transactional(readOnly=true)
     public List<SiteOption> operationalOptions() {
-        return warehouses.findOperationalOptions();
+        var options = warehouses.findOperationalOptions();
+        if (access.oversight() || !access.hasRole("WAREHOUSE")) return options;
+        var sites = access.assignedSites();
+        return options.stream().filter(site -> sites.contains(site.id())).toList();
     }
 
     private Warehouse find(UUID id) { return warehouses.findById(id).orElseThrow(WarehouseAccess::missing); }

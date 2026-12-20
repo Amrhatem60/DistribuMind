@@ -63,3 +63,10 @@ dist-phase*/
 Frontend/.vite/
 /artifacts/
 /-files --*
+
+
+
+# Local documentation
+*.md
+!README.md
+!**/README.md

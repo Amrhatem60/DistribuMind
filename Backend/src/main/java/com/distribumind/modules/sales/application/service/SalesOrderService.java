@@ -106,7 +106,7 @@ public class SalesOrderService {
     }
 
     public OrderDetail saveDraft(UUID id, DraftRequest request, boolean scoped) {
-        access.lockActiveRole(scoped ? "SALES_REP" : "MANAGER");
+        access.lockCommercialCapability(scoped ? "SALES_REP" : "MANAGER");
         CustomerResponse customer = customers.lockForOrdering(request.customerId());
         OrderSummary existing = id == null ? null : find(id, true);
         if (existing != null) {
@@ -137,7 +137,7 @@ public class SalesOrderService {
     }
     @RetryInventoryTransaction
     public OrderDetail confirm(UUID id, Confirmation confirmation, boolean manager) {
-        access.lockActiveRole(manager ? "MANAGER" : "SALES_REP");
+        access.lockCommercialCapability(manager ? "MANAGER" : "SALES_REP");
         CustomerResponse customer = lockCustomer(id);
         OrderSummary order = lockOrder(id, customer.id());
         requireScope(customer, !manager);
@@ -181,7 +181,7 @@ public class SalesOrderService {
     }
     @RetryInventoryTransaction
     public OrderDetail cancel(UUID id, String reason, boolean scoped) {
-        access.lockActiveRole(scoped ? "SALES_REP" : "MANAGER");
+        access.lockCommercialCapability(scoped ? "SALES_REP" : "MANAGER");
         CustomerResponse customer = lockCustomer(id);
         OrderSummary order = lockOrder(id, customer.id());
         requireScope(customer, scoped);
@@ -205,7 +205,7 @@ public class SalesOrderService {
 
     @RetryInventoryTransaction
     public OrderDetail closeRemainder(UUID id, String reason, boolean scoped) {
-        access.lockActiveRole(scoped ? "SALES_REP" : "MANAGER");
+        access.lockCommercialCapability(scoped ? "SALES_REP" : "MANAGER");
         CustomerResponse customer = lockCustomer(id);
         var order = lockOrder(id, customer.id());
         requireScope(customer, scoped);
@@ -265,7 +265,7 @@ public class SalesOrderService {
 
     public CreditException requestCreditException(UUID id, String reason, boolean manager) {
         String role = manager ? "MANAGER" : "SALES_REP";
-        access.lockActiveRole(role);
+        access.lockCommercialCapability(role);
         CustomerResponse customer = lockCustomer(id);
         OrderSummary order = lockOrder(id, customer.id());
         requireScope(customer, !manager);
@@ -286,7 +286,7 @@ public class SalesOrderService {
     }
 
     public CreditException approveCreditException(UUID id, UUID requestId) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         CustomerResponse customer = lockCustomer(id);
         OrderSummary order = lockOrder(id, customer.id());
         requireActive(customer);

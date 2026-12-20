@@ -29,11 +29,11 @@ public class VehicleController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public VehicleResponse create(@Valid @RequestBody VehicleRequest request) { return service.create(request); }
 
     @PatchMapping("/{id}")
-    @PreAuthorize("hasRole('DELIVERY_COORDINATOR')")
+    @PreAuthorize("hasAnyRole('DELIVERY_COORDINATOR','SUPER_ADMIN')")
     public VehicleResponse update(@PathVariable UUID id, @Valid @RequestBody VehicleRequest request) {
         return service.update(id, request);
     }

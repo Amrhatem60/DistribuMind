@@ -47,13 +47,13 @@ public class ReplacementCommitments {
         UUID actor=access.actor();
         boolean authorized=Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM purchase_orders p JOIN users u ON u.id=p.prepared_by AND u.is_active
-                    JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id AND r.name='PURCHASING'
+                    JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id AND r.name IN ('PURCHASING','SUPER_ADMIN')
                     WHERE p.id=? AND p.status='DRAFT' AND p.prepared_by=?)
                 """,Boolean.class,order,actor));
-        if (!authorized || !access.hasRole("PURCHASING")) throw WarehouseAccess.missing();
+        if (!authorized || !(access.hasRole("PURCHASING") || access.hasRole("SUPER_ADMIN"))) throw WarehouseAccess.missing();
         return jdbc.query("""
                 SELECT DISTINCT u.id,u.full_name FROM users u JOIN user_roles ur ON ur.user_id=u.id
-                JOIN roles r ON r.id=ur.role_id WHERE u.is_active AND r.name='FINANCE' AND u.id<>? ORDER BY u.full_name,u.id
+                JOIN roles r ON r.id=ur.role_id WHERE u.is_active AND r.name IN ('FINANCE','SUPER_ADMIN') AND u.id<>? ORDER BY u.full_name,u.id
                 """,(r,n)->new Reviewer(r.getObject(1,UUID.class),r.getString(2)),actor);
     }
 
@@ -62,7 +62,7 @@ public class ReplacementCommitments {
         lockOrders(orderId,List.of(sourceOrder));
         Terms target = terms(request.replacementLine());
         Terms source = terms(request.originalLine());
-        access.lockActiveRole("PURCHASING");
+        access.lockCommercialCapability("PURCHASING");
         if (!orderId.equals(target.order()) || orderId.equals(source.order()) || !target.status().equals("DRAFT")
                 || !access.actor().equals(target.preparedBy()) || !target.product().equals(source.product())) {
             throw new ConflictException("Select a matching source line and a line on your own draft replacement order");
@@ -99,7 +99,7 @@ public class ReplacementCommitments {
     public Link verify(UUID line, Evidence evidence) {
         var pending=review(line);
         lockOrders(pending.link().orderId(),List.of(terms(pending.link().originalLine()).order()));
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         Link link=review(line).link();
         if (!link.financeReviewer().equals(access.actor())) throw WarehouseAccess.missing();
         if (link.financeReviewed()) {
@@ -126,7 +126,7 @@ public class ReplacementCommitments {
     @Transactional(readOnly=true)
     public List<Link> financeQueue() {
         UUID actor=access.actor();
-        if (!access.hasRole("FINANCE") || !financeEligible(actor)) throw WarehouseAccess.missing();
+        if (!(access.hasRole("FINANCE") || access.hasRole("SUPER_ADMIN")) || !financeEligible(actor)) throw WarehouseAccess.missing();
         return jdbc.queryForList("SELECT replacement_line_id FROM procurement_replacement_links WHERE finance_reviewer_id=?",
                 UUID.class,actor).stream().map(line -> review(line).link()).toList();
     }
@@ -208,7 +208,7 @@ public class ReplacementCommitments {
     private boolean financeEligible(UUID id) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
-                               WHERE u.id=? AND u.is_active AND r.name='FINANCE')
+                               WHERE u.id=? AND u.is_active AND r.name IN ('FINANCE','SUPER_ADMIN'))
                 """,Boolean.class,id));
     }
 

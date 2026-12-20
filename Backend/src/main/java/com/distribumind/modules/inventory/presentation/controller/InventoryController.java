@@ -17,23 +17,23 @@ public class InventoryController {private final InventoryService service;
  @GetMapping("/movements") @PreAuthorize("hasAnyRole('ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE','SUPER_ADMIN')") public Page<StockMovementResponse> movements(@RequestParam(required=false) UUID productId,@RequestParam(required=false) UUID warehouseId,Pageable pageable){return service.movements(productId,warehouseId,pageable);}
  @PostMapping("/adjustments")
  @ResponseStatus(HttpStatus.CREATED)
- @PreAuthorize("hasRole('WAREHOUSE')")
+ @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
  public UUID requestAdjustment(@Valid @RequestBody AdjustmentRequest request){return reviews.request(request);}
  @GetMapping("/adjustments")
- @PreAuthorize("hasRole('WAREHOUSE')")
+ @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
  public List<com.distribumind.modules.inventory.application.service.AdjustmentReviewService.Pending> adjustments(){return reviews.pending();}
  @PostMapping("/adjustments/{id}/approve")
- @PreAuthorize("hasRole('WAREHOUSE')")
+ @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
  public StockMovementResponse approveAdjustment(@PathVariable UUID id){return reviews.approve(id);}
  @PostMapping("/openings")
  @ResponseStatus(HttpStatus.CREATED)
- @PreAuthorize("hasRole('WAREHOUSE')")
+ @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
  public UUID requestOpening(@Valid @RequestBody InventoryOpeningService.Evidence evidence) {
   return openings.request(evidence);
  }
  @PostMapping("/openings/{id}/approve")
  @ResponseStatus(HttpStatus.NO_CONTENT)
- @PreAuthorize("hasRole('FINANCE')")
+ @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
  public void approveOpening(@PathVariable UUID id) {openings.approve(id);}
  private boolean isSalesRepOnly(){
   Authentication authentication=SecurityContextHolder.getContext().getAuthentication();
@@ -41,6 +41,6 @@ public class InventoryController {private final InventoryService service;
   Set<String> authorities=authentication.getAuthorities().stream()
           .map(authority->authority.getAuthority()).collect(java.util.stream.Collectors.toSet());
   return authorities.contains("ROLE_SALES_REP")&&authorities.stream().noneMatch(Set.of(
-          "ROLE_ADMIN","ROLE_MANAGER","ROLE_PURCHASING","ROLE_WAREHOUSE","ROLE_FINANCE")::contains);
+          "ROLE_ADMIN","ROLE_MANAGER","ROLE_PURCHASING","ROLE_WAREHOUSE","ROLE_FINANCE","ROLE_SUPER_ADMIN")::contains);
  }
 }

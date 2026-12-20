@@ -34,6 +34,14 @@ class V23UpgradePostgresTest {
         flyway().load().migrate();
         assertEquals(before, snapshot(jdbc));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM roles WHERE name='DELIVERY_COORDINATOR'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM roles WHERE name='SUPER_ADMIN'", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM users WHERE activation_pending", Integer.class));
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT count(*) FROM invoices i LEFT JOIN invoice_documents d ON i.id=d.invoice_id
+                WHERE i.status IN ('ISSUED','UNPAID','PARTIALLY_PAID','PAID','OVERDUE')
+                  AND (d.invoice_id IS NULL OR (d.snapshot->>'total')::numeric<>i.total_amount
+                  OR NOT (d.snapshot->>'legacy')::boolean)
+                """, Integer.class));
         assertEquals(0, jdbc.queryForObject("""
                 SELECT count(*) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE r.name='DELIVERY_COORDINATOR'
                 """, Integer.class));
@@ -60,13 +68,16 @@ class V23UpgradePostgresTest {
                       'receipt_rejection_dispositions','procurement_reconciliation_plans','procurement_replacement_links',
                       'assistant_requests','assistant_usage_events','registration_rate_windows','operation_reviews','warehouse_assignments','receiving_plans','receiving_allocations',
                       'sales_credit_exception_requests','sales_commercial_commitments','sales_shipments','sales_shipment_items',
-                      'sales_remainder_closures','sales_ar_settlements','sales_customer_credits','sales_ar_corrections','sales_return_custody')
+                      'sales_remainder_closures','sales_ar_settlements','sales_customer_credits','sales_ar_corrections','sales_return_custody',
+                      'notification_dispatches','stock_notification_state','invoice_documents')
                 ORDER BY tablename
                 """, String.class);
         for (String table : tables) {
             if (!table.matches("[a-z_]+")) throw new IllegalStateException("Unexpected fixture table");
-            String predicate = table.equals("roles") ? " WHERE t.name <> 'DELIVERY_COORDINATOR'" : "";
+            String predicate = table.equals("roles") ? " WHERE t.name NOT IN ('DELIVERY_COORDINATOR','SUPER_ADMIN')" : "";
             String row = switch(table) {
+                case "users" -> "(to_jsonb(t) - 'activation_pending')";
+                case "notifications" -> "(to_jsonb(t) - ARRAY['title','priority','dispatch_id'])";
                 case "scenarios" -> "(to_jsonb(t) - 'ai_summary_source')";
                 case "warehouses" -> "(to_jsonb(t) - 'operational_active')";
                 case "purchase_orders" -> "(to_jsonb(t) - 'prepared_by')";

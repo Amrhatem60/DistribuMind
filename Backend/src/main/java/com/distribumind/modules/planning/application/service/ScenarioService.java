@@ -63,15 +63,17 @@ public class ScenarioService {
 
     @Transactional(readOnly = true)
     public List<ScenarioSummary> list() {
-        return scenarios.findByCreatedBy(owner(), PageRequest.of(0, 100,
-                        Sort.by(Sort.Direction.DESC, "createdAt", "id"))).stream()
+        var page = PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        var visible = companyScenarioRead() ? scenarios.findAll(page).getContent()
+                : scenarios.findByCreatedBy(owner(), page);
+        return visible.stream()
                 .map(scenario -> new ScenarioSummary(scenario.getId(), scenario.getName(), scenario.getScenarioType(),
                         scenario.getStatus(), scenario.getSnapshotAt())).toList();
     }
 
     @Transactional(readOnly = true)
     public ScenarioResponse get(UUID id) {
-        return response(find(id));
+        return response(companyScenarioRead() ? scenarios.findById(id).orElseThrow(() -> new NotFoundException("Scenario not found")) : find(id));
     }
 
     @Transactional(readOnly = true)
@@ -81,7 +83,7 @@ public class ScenarioService {
                 .map(this::response);
     }
 
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('MANAGER')")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     @Transactional(readOnly = true)
     public List<ScenarioResponse> recentCalculatedForCurrentUser() {
         return scenarios.findByCreatedByAndFormulaVersionIsNotNullOrderBySnapshotAtDescIdAsc(owner(),PageRequest.of(0,3))
@@ -126,6 +128,12 @@ public class ScenarioService {
             scenario.setAiSummary(reply.explanation(), reply.source());
             return response(scenario);
         });
+    }
+
+    private boolean companyScenarioRead() {
+        var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_SUPER_ADMIN"));
     }
 
     private Scenario find(UUID id) {

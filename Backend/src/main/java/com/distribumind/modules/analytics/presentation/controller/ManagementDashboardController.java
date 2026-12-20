@@ -29,6 +29,6 @@ public class ManagementDashboardController {
     }
 
     @PostMapping("/forecast")
-    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN')")
     public ForecastReport forecast(@RequestBody ForecastRequest input) { return forecasting.run(input); }
 }

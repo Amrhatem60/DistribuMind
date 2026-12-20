@@ -98,14 +98,14 @@ export function ProductDetails() {
       </details>
       {roles.some(role=>['MANAGER','FINANCE','SUPER_ADMIN'].includes(role))&&<Link className="secondary-button small-button" to={'/analytics/intelligence?product='+encodeURIComponent(id)}>{tr('Recorded sales information')}</Link>}
     </section>}
-    {product&&roles.some(role=>['MANAGER','PURCHASING'].includes(role))&&<section className="panel">
+    {product&&roles.some(role=>['MANAGER','PURCHASING','SUPER_ADMIN'].includes(role))&&<section className="panel">
       <h2>{tr("Inventory planning")}</h2><p>{tr('Review purchasing and stock decisions using authorized records and explicit assumptions. Recommendations require human review.')}</p>
-      <ReplenishmentPanel key={id} productId={id}/>
+      <ReplenishmentPanel key={'replenishment-'+id} productId={id}/>
       <Link className="secondary-button" to={'/demand-planning?productId='+encodeURIComponent(id)}>{tr('Open Forecasting')}</Link>
-      {roles.includes('MANAGER')&&<Link className="secondary-button" to={'/operations-research?type=WAREHOUSE&productId='+encodeURIComponent(id)}>{tr("Plan warehouse allocation")}</Link>}
-      {roles.includes('MANAGER')&&<Link className="secondary-button" to={'/operations-research?procurement=supplier&productId='+encodeURIComponent(id)}>{tr("Compare recorded supplier prices")}</Link>}
-      {roles.includes('MANAGER')&&<ProductCapacityRecommendation key={id} productId={id}/>}
-      {roles.includes('MANAGER')&&<StockRiskRecommendation key={'risk-'+id} productId={id}/>}
+      {roles.some(role=>['MANAGER','SUPER_ADMIN'].includes(role))&&<Link className="secondary-button" to={'/operations-research?type=WAREHOUSE&productId='+encodeURIComponent(id)}>{tr("Plan warehouse allocation")}</Link>}
+      {roles.some(role=>['MANAGER','SUPER_ADMIN'].includes(role))&&<Link className="secondary-button" to={'/operations-research?procurement=supplier&productId='+encodeURIComponent(id)}>{tr("Compare recorded supplier prices")}</Link>}
+      {roles.some(role=>['MANAGER','SUPER_ADMIN'].includes(role))&&<ProductCapacityRecommendation key={'capacity-'+id} productId={id}/>}
+      {roles.some(role=>['MANAGER','SUPER_ADMIN'].includes(role))&&<StockRiskRecommendation key={'risk-'+id} productId={id}/>}
     </section>}
   </div>
 }

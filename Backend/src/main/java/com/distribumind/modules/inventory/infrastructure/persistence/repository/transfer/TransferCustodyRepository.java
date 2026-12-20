@@ -142,8 +142,8 @@ public class TransferCustodyRepository {
 
     public List<FinanceReviewer> financeReviewers(UUID requester) {
         return jdbc.query("""
-                SELECT u.id,u.full_name FROM users u JOIN user_roles ur ON ur.user_id=u.id
-                JOIN roles r ON r.id=ur.role_id WHERE u.is_active AND r.name='FINANCE' AND u.id<>?
+                SELECT DISTINCT u.id,u.full_name FROM users u JOIN user_roles ur ON ur.user_id=u.id
+                JOIN roles r ON r.id=ur.role_id WHERE u.is_active AND r.name IN ('FINANCE','SUPER_ADMIN') AND u.id<>?
                 ORDER BY u.full_name,u.id
                 """, (r, n) -> new FinanceReviewer(r.getObject(1, UUID.class), r.getString(2)), requester);
     }
@@ -151,7 +151,7 @@ public class TransferCustodyRepository {
     public boolean activeRole(UUID account, String role) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
-                    WHERE u.id=? AND u.is_active AND r.name=? FOR SHARE OF u)
+                    WHERE u.id=? AND u.is_active AND (r.name=? OR r.name='SUPER_ADMIN') FOR SHARE OF u)
                 """, Boolean.class, account, role));
     }
 
@@ -163,7 +163,11 @@ public class TransferCustodyRepository {
                     JOIN warehouse_assignments signer ON signer.user_id=v.approved_by AND signer.warehouse_id=?
                     WHERE v.record_id=? AND v.operation='TRANSFER_RELEASE' AND v.approved_by=? AND v.payload=CAST(? AS jsonb)
                     AND origin.ends_at IS NULL AND origin.starts_at<=clock_timestamp()
-                    AND signer.ends_at IS NULL AND signer.starts_at<=clock_timestamp() AND signer.kind='PRIMARY_MANAGER'
+                    AND EXISTS (SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+                        WHERE u.id=v.requester AND u.is_active AND r.name=v.requester_role
+                          AND ((origin.kind='SUPER_ADMIN_ACCESS' AND v.requester_role='SUPER_ADMIN')
+                            OR (origin.kind IN ('MEMBER','PRIMARY_MANAGER') AND v.requester_role='WAREHOUSE')))
+                    AND signer.ends_at IS NULL AND signer.starts_at<=clock_timestamp() AND ((signer.kind='PRIMARY_MANAGER' AND EXISTS (SELECT 1 FROM current_warehouse_assignments current_assignment WHERE current_assignment.user_id=signer.user_id AND current_assignment.warehouse_id=signer.warehouse_id AND current_assignment.kind='PRIMARY_MANAGER')) OR (signer.kind='SUPER_ADMIN_ACCESS' AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id WHERE u.id=signer.user_id AND u.is_active AND r.name='SUPER_ADMIN')))
                     FOR SHARE OF origin,signer)
                 """, Boolean.class, source, review, reviewer, encode(material)));
     }
@@ -173,9 +177,13 @@ public class TransferCustodyRepository {
                 SELECT EXISTS (
                     SELECT FROM operation_reviews v
                     JOIN warehouse_assignments origin ON origin.id=v.assignment_id AND origin.user_id=v.requester
-                    JOIN current_warehouse_assignments signer ON signer.user_id=v.approved_by AND signer.warehouse_id=?
-                    WHERE v.record_id=? AND v.operation='TRANSFER_RELEASE' AND signer.kind='PRIMARY_MANAGER'
-                        AND origin.ends_at IS NULL AND origin.starts_at<=clock_timestamp())
+                    JOIN warehouse_assignments signer ON signer.user_id=v.approved_by AND signer.warehouse_id=? AND signer.ends_at IS NULL AND signer.starts_at<=clock_timestamp()
+                    WHERE v.record_id=? AND v.operation='TRANSFER_RELEASE' AND ((signer.kind='PRIMARY_MANAGER' AND EXISTS (SELECT 1 FROM current_warehouse_assignments current_assignment WHERE current_assignment.user_id=signer.user_id AND current_assignment.warehouse_id=signer.warehouse_id AND current_assignment.kind='PRIMARY_MANAGER')) OR (signer.kind='SUPER_ADMIN_ACCESS' AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id WHERE u.id=signer.user_id AND u.is_active AND r.name='SUPER_ADMIN')))
+                        AND origin.ends_at IS NULL AND origin.starts_at<=clock_timestamp()
+                    AND EXISTS (SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+                        WHERE u.id=v.requester AND u.is_active AND r.name=v.requester_role
+                          AND ((origin.kind='SUPER_ADMIN_ACCESS' AND v.requester_role='SUPER_ADMIN')
+                            OR (origin.kind IN ('MEMBER','PRIMARY_MANAGER') AND v.requester_role='WAREHOUSE'))))
                 """, Boolean.class, source, review));
     }
 

@@ -155,7 +155,7 @@ public class ForecastHistoryRepository {
     }
 
     private MapSqlParameterSource scope() {
-        return new MapSqlParameterSource(Map.of("manager", access.hasRole("MANAGER"), "actor", access.actor()));
+        return new MapSqlParameterSource(Map.of("manager", (access.hasRole("MANAGER") || access.hasRole("SUPER_ADMIN")), "actor", access.actor()));
     }
 
     private List<Warehouse> warehouses(MapSqlParameterSource scope) {

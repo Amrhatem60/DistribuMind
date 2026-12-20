@@ -43,7 +43,7 @@ public class SupplierController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('PURCHASING')")
+    @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
     public SupplierResponse create(@Valid @RequestBody SupplierRequest r) {
         return service.create(r);
     }
@@ -55,13 +55,13 @@ public class SupplierController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('PURCHASING')")
+    @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
     public SupplierResponse update(@PathVariable UUID id, @Valid @RequestBody SupplierRequest r) {
         return service.update(id, r);
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('PURCHASING')")
+    @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
     public SupplierResponse status(@PathVariable UUID id, @Valid @RequestBody SupplierStatusRequest r) {
         return service.setStatus(id, r.active());
     }

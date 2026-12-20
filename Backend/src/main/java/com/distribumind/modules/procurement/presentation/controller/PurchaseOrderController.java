@@ -39,7 +39,7 @@ public class PurchaseOrderController {
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @PreAuthorize("hasRole('PURCHASING')")
+  @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
   public PurchaseOrderResponse create(@Valid @RequestBody PurchaseOrderRequest request) {
     return service.create(request);
   }
@@ -59,32 +59,32 @@ public class PurchaseOrderController {
   }
 
   @PutMapping("/{id}")
-  @PreAuthorize("hasRole('PURCHASING')")
+  @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
   public PurchaseOrderResponse update(@PathVariable UUID id, @Valid @RequestBody PurchaseOrderRequest request) {
     return service.update(id, request);
   }
 
   @GetMapping("/{id}/receiving-balances")
-  @PreAuthorize("hasRole('WAREHOUSE')")
+  @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
   public java.util.List<com.distribumind.modules.procurement.application.service.ReceivingPlanService.Balance> balances(@PathVariable UUID id) {
     return plans.available(id);
   }
 
   @GetMapping("/{id}/receiving-plans")
-  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER')")
+  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','SUPER_ADMIN')")
   public java.util.List<com.distribumind.modules.procurement.application.service.ReceivingPlanService.Revision> plans(@PathVariable UUID id) {
     return plans.history(id);
   }
 
   @PostMapping("/{id}/receiving-plans")
-  @PreAuthorize("hasRole('PURCHASING')")
+  @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
   @ResponseStatus(HttpStatus.CREATED)
   public UUID propose(@PathVariable UUID id, @Valid @RequestBody com.distribumind.modules.procurement.application.service.ReceivingPlanService.Proposal proposal) {
     return plans.propose(id,proposal);
   }
 
   @PostMapping("/{id}/receiving-reconciliation")
-  @PreAuthorize("hasRole('PURCHASING')")
+  @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
   @ResponseStatus(HttpStatus.CREATED)
   public UUID reconcile(@PathVariable UUID id,@Valid @RequestBody
       com.distribumind.modules.procurement.application.service.ReceivingPlanService.ReconciliationRequest request) {
@@ -92,29 +92,29 @@ public class PurchaseOrderController {
   }
 
   @PostMapping("/{id}/receiving-plans/{revision}/approve")
-  @PreAuthorize("hasRole('MANAGER')")
+  @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void approvePlan(@PathVariable UUID id,@PathVariable UUID revision) {
     plans.approveAmendment(id,revision);
   }
 
   @PostMapping("/{id}/submit")
-  @PreAuthorize("hasRole('PURCHASING')")
+  @PreAuthorize("hasAnyRole('PURCHASING','SUPER_ADMIN')")
   public PurchaseOrderResponse submit(@PathVariable UUID id) {
     return service.submit(id);
   }
 
   @PostMapping("/{id}/approve")
-  @PreAuthorize("hasRole('MANAGER')")
+  @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
   public PurchaseOrderResponse approve(@PathVariable UUID id) {
     return service.approve(id);
   }
 
   @PostMapping("/{id}/cancel")
-  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER')")
+  @PreAuthorize("hasAnyRole('PURCHASING','MANAGER','SUPER_ADMIN')")
   public PurchaseOrderResponse cancel(@PathVariable UUID id, Authentication authentication) {
     boolean manager = authentication.getAuthorities().stream()
-        .anyMatch(authority -> authority.getAuthority().equals("ROLE_MANAGER"));
+        .anyMatch(authority -> java.util.Set.of("ROLE_MANAGER","ROLE_SUPER_ADMIN").contains(authority.getAuthority()));
     return service.cancel(id, manager);
   }
 }

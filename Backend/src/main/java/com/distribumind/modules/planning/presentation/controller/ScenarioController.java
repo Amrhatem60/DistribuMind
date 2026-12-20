@@ -21,31 +21,31 @@ public class ScenarioController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public ScenarioResponse create(@Valid @RequestBody ScenarioRequest request) {
         return service.create(request);
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public List<ScenarioSummary> list() {
         return service.list();
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public ScenarioResponse get(@PathVariable UUID id) {
         return service.get(id);
     }
 
     @PostMapping("/{id}/run")
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public ScenarioResponse run(@PathVariable UUID id) {
         return service.run(id);
     }
 
     @PostMapping("/{id}/explain")
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public ScenarioResponse explain(@PathVariable UUID id,
                                     @RequestBody(required = false) ScenarioExplainRequest request) {
         return service.explain(id, request);

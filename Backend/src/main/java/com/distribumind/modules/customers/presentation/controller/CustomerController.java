@@ -38,27 +38,27 @@ public class CustomerController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public CustomerResponse create(@Valid @RequestBody CustomerRequest request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public CustomerResponse update(@PathVariable UUID id,
                                    @Valid @RequestBody CustomerRequest request) {
         return service.update(id, request);
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public CustomerResponse status(@PathVariable UUID id,
                                    @RequestParam boolean active) {
         return service.setActive(id, active);
     }
 
     @PatchMapping("/{id}/credit-limit")
-    @PreAuthorize("hasAnyRole('MANAGER','FINANCE')")
+    @PreAuthorize("hasAnyRole('MANAGER','FINANCE','SUPER_ADMIN')")
     public CustomerResponse creditLimit(@PathVariable UUID id, @Valid @RequestBody CreditLimitRequest request) {
         return service.changeCreditLimit(id, request.creditLimit());
     }

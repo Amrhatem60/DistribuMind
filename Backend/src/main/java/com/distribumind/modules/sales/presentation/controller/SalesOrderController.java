@@ -49,33 +49,33 @@ public class SalesOrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public OrderDetail create(@Valid @RequestBody DraftRequest request, Authentication auth) {
         return orders.saveDraft(null, request, !manager(auth));
     }
 
     @PatchMapping("/{id}")
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public OrderDetail update(@PathVariable UUID id, @Valid @RequestBody DraftRequest request, Authentication auth) {
         return orders.saveDraft(id, request, !manager(auth));
     }
 
     @PostMapping("/{id}/confirm")
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public OrderDetail confirm(@PathVariable UUID id, @Valid @RequestBody Confirmation request, Authentication auth) {
         return orders.confirm(id, request, manager(auth));
     }
 
     @PostMapping("/{id}/credit-exceptions")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public CreditException requestCreditException(@PathVariable UUID id, @Valid @RequestBody CreditExceptionRequest request,
                                                   Authentication auth) {
         return orders.requestCreditException(id, request.reason(), manager(auth));
     }
 
     @PostMapping("/{id}/credit-exceptions/{requestId}/approve")
-    @PreAuthorize("hasRole('FINANCE')")
+    @PreAuthorize("hasAnyRole('FINANCE','SUPER_ADMIN')")
     public CreditException approveCreditException(@PathVariable UUID id, @PathVariable UUID requestId) {
         return orders.approveCreditException(id, requestId);
     }
@@ -87,20 +87,20 @@ public class SalesOrderController {
     }
 
     @GetMapping("/{id}/prepayments")
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public List<com.distribumind.modules.finance.api.PrepaidFunds.AvailablePayment> availablePayments(
             @PathVariable UUID id, Authentication auth) {
         return orders.availablePayments(id, manager(auth));
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public OrderDetail cancel(@PathVariable UUID id, @Valid @RequestBody Cancellation request, Authentication auth) {
         return orders.cancel(id, request.reason(), !manager(auth));
     }
 
     @PostMapping("/{id}/close-remainder")
-    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP')")
+    @PreAuthorize("hasAnyRole('MANAGER','SALES_REP','SUPER_ADMIN')")
     public OrderDetail closeRemainder(@PathVariable UUID id, @Valid @RequestBody Cancellation request, Authentication auth) {
         return orders.closeRemainder(id, request.reason(), !manager(auth));
     }
@@ -112,26 +112,26 @@ public class SalesOrderController {
     }
 
     @PostMapping("/{id}/shipments")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public Shipment pick(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key, @Valid @RequestBody PickRequest request) {
         return shipments.pick(id, key, request);
     }
 
     @PostMapping("/{id}/shipments/{shipmentId}/pack")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public Shipment pack(@PathVariable UUID id, @PathVariable UUID shipmentId) {
         return shipments.pack(id, shipmentId);
     }
 
     @PostMapping("/{id}/shipments/{shipmentId}/cancel")
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public Shipment cancelShipment(@PathVariable UUID id, @PathVariable UUID shipmentId) {
         return shipments.cancel(id, shipmentId);
     }
 
     @PostMapping("/{id}/fulfil")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('WAREHOUSE')")
+    @PreAuthorize("hasAnyRole('WAREHOUSE','SUPER_ADMIN')")
     public Fulfilment fulfil(@PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key,
                             @Valid @RequestBody IssueRequest request) {
         return fulfilments.post(id, key, request);
@@ -146,7 +146,7 @@ public class SalesOrderController {
     }
 
     private boolean manager(Authentication auth) {
-        return auth.getAuthorities().stream().anyMatch(authority -> authority.getAuthority().equals("ROLE_MANAGER"));
+        return auth.getAuthorities().stream().anyMatch(authority -> Set.of("ROLE_MANAGER","ROLE_SUPER_ADMIN").contains(authority.getAuthority()));
     }
 
     private boolean scoped(Authentication auth) {

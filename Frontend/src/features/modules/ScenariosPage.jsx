@@ -1,3 +1,4 @@
+import { managesDecisions } from '../../services/capabilities'
 import { useI18n } from '../../i18n/LocaleProvider'
 import { useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
@@ -23,12 +24,10 @@ const models = {
     ['newUnitCost', 'Proposed unit cost (EGP)'], ['newLeadDays', 'Proposed lead time (days)', 0, 3650, 1]] },
 }
 const labelFor = type => models[type]?.label || type
-const numeric = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 })
-const format = value => value == null ? '—' : numeric.format(value)
 
 export function ScenariosPage() {
   const {t:bt}=useI18n('biSuite')
-  const allowed = useOutletContext()?.roles?.includes('MANAGER')
+  const allowed = managesDecisions(useOutletContext()?.roles || [])
   const [legacy, setLegacy] = useState(false)
   return <div className="page-enter">
     <div className="page-heading"><div><h1>{bt("What-If Analysis")}</h1>
@@ -42,8 +41,9 @@ export function ScenariosPage() {
 }
 
 function LegacyScenarios() {
-  const {t:bt}=useI18n('biSuite')
-  const allowed = useOutletContext()?.roles?.includes('MANAGER')
+  const {t:bt,number,date,status,unit,locale,error:localError}=useI18n('biSuite')
+  const format=value=>value==null?'—':number(value,{maximumFractionDigits:4})
+  const allowed = managesDecisions(useOutletContext()?.roles || [])
   const [rows, setRows] = useState(null)
   const [selected, setSelected] = useState(null)
   const [creating, setCreating] = useState(false)
@@ -51,7 +51,7 @@ function LegacyScenarios() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [revision, setRevision] = useState(0)
-  const [language, setLanguage] = useState('en')
+  const [language, setLanguage] = useState(locale==='ar-EG'?'ar':'en')
 
   useEffect(() => {
     if (!allowed) return
@@ -80,12 +80,12 @@ function LegacyScenarios() {
     <div className="page-heading"><div><h2>{bt("Existing scenario models")}</h2></div>
       {allowed && <button className="primary-button" onClick={() => setCreating(true)}>{bt("New scenario")}</button>}</div>
     {allowed ? <>
-      {error && <p className="module-error" role="alert">{error}</p>}
+      {error && <p className="module-error" role="alert">{localError(error)}</p>}
       <section className="panel module-panel">
         <div className="table-scroll"><table className="data-table">
           <thead><tr>{['Scenario', 'Model', 'Status', 'Actions'].map(label => <th key={label} scope="col">{bt(label)}</th>)}</tr></thead>
           <tbody>{rows?.length ? rows.map(row => <tr key={row.id}>
-            <td>{row.name}</td><td>{labelFor(row.scenarioType)}</td><td>{row.status}</td>
+            <td>{row.name}</td><td>{bt(labelFor(row.scenarioType))}</td><td>{status(row.status)}</td>
             <td><button className="secondary-button small-button" disabled={busy} onClick={() => load(row.id)}>{bt("Open")}</button></td>
           </tr>) : <tr><td className="empty-cell" colSpan={4}>
             {error ? bt("Unable to load scenarios.") : rows ? bt("No scenarios saved.") : bt("Loading scenarios…")}
@@ -94,7 +94,7 @@ function LegacyScenarios() {
       </section>
       {selected && <section className="panel scenario-results">
         <div className="panel-heading"><div><h2>{selected.name}</h2>
-          <p>{labelFor(selected.scenarioType)} · {selected.baselinePeriod}</p></div>
+          <p>{bt(labelFor(selected.scenarioType))} · {selected.baselinePeriod}</p></div>
           {!selected.formulaVersion ? <button className="primary-button" disabled={busy}
             onClick={() => load(selected.id, 'run')}>{bt("Calculate")}</button>
             : <div className="toolbar-actions">
@@ -108,14 +108,14 @@ function LegacyScenarios() {
             <thead><tr>{['Metric', 'Baseline', 'Proposed', 'Change', 'Change (%)'].map(label =>
               <th scope="col" key={label}>{bt(label)}</th>)}</tr></thead>
             <tbody>{selected.metrics.map(metric => <tr key={metric.name}>
-              <td>{metric.name} ({metric.unit})</td><td>{format(metric.baselineValue)}</td>
+              <td>{bt(metric.name)} ({unit(metric.unit)})</td><td>{format(metric.baselineValue)}</td>
               <td>{format(metric.proposedValue)}</td><td>{format(metric.absoluteDelta)}</td>
               <td>{format(metric.percentageDelta)}</td></tr>)}</tbody>
           </table></div>
-          <p className="procurement-note">{bt("Formula version")+" "}{selected.formulaVersion}{" "+bt("· Snapshot")+" "}{new Date(selected.snapshotAt).toLocaleString(undefined, { timeZone: 'Africa/Cairo' })}</p>
-          <ul className="procurement-note">{[...selected.assumptions, ...selected.limitations].map(text => <li key={text}>{text}</li>)}</ul>
+          <p className="procurement-note">{bt("Formula version")+" "}{selected.formulaVersion}{" "+bt("· Snapshot")+" "}{date(selected.snapshotAt,{dateStyle:'medium',timeStyle:'short'})}</p>
+          <ul className="procurement-note">{[...selected.assumptions, ...selected.limitations].map(text => <li key={text}>{bt(text)}</li>)}</ul>
         </>}
-        {notice && <p role="status" className="procurement-note">{notice}</p>}
+        {notice && <p role="status" className="procurement-note">{bt(notice)}</p>}
         {selected.aiSummary && <div className="ai-explanation"><strong>{bt("Scenario explanation")}</strong> <ResponseSource source={selected.aiSummarySource}/><p dir="auto">{selected.aiSummary}</p></div>}
       </section>}
     </> : <p role="status">{bt("Your role does not have access to What-If scenarios.")}</p>}
@@ -189,7 +189,7 @@ function ScenarioDialog({ onClose, onSaved }) {
           </select> : <input name={id} type="number" min={lower} max={upper} step={step} required />}
         </label>)}
       </fieldset>}
-      {error && <p role="alert" className="error-text">{error}</p>}
+      {error && <p role="alert" className="error-text">{bt(error)}</p>}
       <div className="modal-actions">
         <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>{bt("Close")}</button>
         <button className="primary-button" disabled={saving || !ready}>{saving ? bt("Saving…") : bt("Save draft")}</button>

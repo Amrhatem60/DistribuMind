@@ -59,15 +59,15 @@ public class AdjustmentReviewService {
                 JOIN warehouse_assignments original ON original.id=r.assignment_id AND original.ends_at IS NULL
                 LEFT JOIN current_warehouse_assignments m ON m.warehouse_id=original.warehouse_id AND m.kind='PRIMARY_MANAGER'
                 WHERE r.operation='STOCK_ADJUSTMENT' AND r.approved_by IS NULL
-                  AND EXISTS(SELECT 1 FROM current_warehouse_assignments a WHERE a.warehouse_id=original.warehouse_id AND a.user_id=?)
-                  AND (r.requester=? OR m.user_id=?) ORDER BY r.requested_at,r.record_id
+                  AND (? OR EXISTS(SELECT 1 FROM current_warehouse_assignments a WHERE a.warehouse_id=original.warehouse_id AND a.user_id=?))
+                  AND (? OR r.requester=? OR m.user_id=?) ORDER BY r.requested_at,r.record_id
                 """,(rs,n)->{
                     UUID manager=rs.getObject("manager",UUID.class);
                     UUID requester=rs.getObject("requester",UUID.class);
-                    boolean eligible=manager!=null && !manager.equals(requester);
+                    boolean eligible=access.hasRole("SUPER_ADMIN") ? !access.actor().equals(requester) : manager!=null && !manager.equals(requester);
                     return new Pending(rs.getObject("record_id",UUID.class),decode(rs.getString("payload")).request(),
-                        eligible && manager.equals(access.actor()),eligible ? "Awaiting primary manager review" : "Held: independent primary manager required");
-                },access.actor(),access.actor(),access.actor());
+                        eligible && (access.hasRole("SUPER_ADMIN") || manager.equals(access.actor())),eligible ? "Awaiting primary manager review" : "Held: independent primary manager required");
+                },access.hasRole("SUPER_ADMIN"),access.actor(),access.hasRole("SUPER_ADMIN"),access.actor(),access.actor());
     }
     @RetryInventoryTransaction
     public StockMovementResponse approve(UUID id) {

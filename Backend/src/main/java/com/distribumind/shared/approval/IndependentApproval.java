@@ -25,11 +25,24 @@ public class IndependentApproval {
     }
 
     public void request(String operation, UUID record, String role, UUID assignment, Object material) {
-        access.lockActiveRole(role);
+        String actualRole = reviewRole(operation, role);
         jdbc.update("""
                 INSERT INTO operation_reviews(operation,record_id,requester,requester_role,assignment_id,payload)
                 VALUES (?,?,?,?,?,CAST(? AS jsonb))
-                """, operation, record, access.actor(), role, assignment, encode(material));
+                """, operation, record, access.actor(), actualRole, assignment, encode(material));
+    }
+
+    private String reviewRole(String operation, String role) {
+        if (java.util.Set.of("PO_APPROVAL","RECEIVING_PLAN","SALES_AR_CORRECTION","SALES_CREDIT_EXCEPTION").contains(operation)) {
+            return access.lockCommercialCapability(role);
+        }
+        if (access.hasRole("SUPER_ADMIN") && java.util.Set.of("STOCK_ADJUSTMENT","INVENTORY_OPENING","TRANSFER_RELEASE","RETURN_CREDIT").contains(operation)
+                && java.util.Set.of("WAREHOUSE","FINANCE").contains(role)) {
+            access.lockActiveRole("SUPER_ADMIN");
+            return "SUPER_ADMIN";
+        }
+        access.lockActiveRole(role);
+        return role;
     }
 
     public UUID requester(String operation, UUID record) {
@@ -50,7 +63,7 @@ public class IndependentApproval {
     }
 
     public void approve(String operation, UUID record, String role, Object material) {
-        access.lockActiveRole(role);
+        reviewRole(operation, role);
         int changed = jdbc.update("""
                 UPDATE operation_reviews rev SET approved_by=?, approved_at=clock_timestamp()
                 WHERE operation=? AND record_id=? AND approved_by IS NULL AND requester<>?

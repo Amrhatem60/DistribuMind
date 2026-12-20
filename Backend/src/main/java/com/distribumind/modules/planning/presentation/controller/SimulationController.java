@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/scenarios/simulation")
-@PreAuthorize("hasRole('MANAGER')")
+@PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
 public class SimulationController {
     private final BusinessSimulation simulation;
     private final ScenarioService scenarios;

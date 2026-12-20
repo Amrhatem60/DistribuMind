@@ -77,14 +77,14 @@ public class ManagementDashboard {
         var commitments = commercial ? salesOrders.dashboardCommitments(site) : null;
         Procurement procurement = roles.stock() ? procurement(args, roles, site) : null;
         DashboardCounts delivery = roles.executive() || roles.warehouse() ? plans.dashboardCounts(site,from,to) : null;
-        List<Scenario> latest = roles.manager() && site == null ? recentScenarios() : null;
+        List<Scenario> latest = (roles.manager() || roles.superAdmin()) && site == null ? recentScenarios() : null;
         String question = roles.manager() || roles.superAdmin()
                 ? site == null ? "Summarize net invoiced sales for " + from + " to " + to
                     : "Summarize net invoiced sales for " + from + " to " + to + " warehouse:" + warehouseCode(site)
                 : roles.admin() && site == null ? "Which stock positions are below reorder?" : null;
         var today = LocalDate.now(CAIRO);
         return new Report(from,to,today,Instant.now(),selected,sites,sales,ar,stock,openSales,commitments,procurement,delivery,latest,
-                attention(today,selected,ar,stock,openSales,procurement,delivery),roles.manager() || roles.purchasing(),
+                attention(today,selected,ar,stock,openSales,procurement,delivery),roles.manager() || roles.superAdmin() || roles.purchasing(),
                 roles.manager() || roles.superAdmin() || roles.admin(),question);
     }
 

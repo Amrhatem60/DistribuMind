@@ -38,20 +38,20 @@ public class PricingController {
 
     @PostMapping("/price-lists")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public PriceListDetail create(@Valid @RequestBody ListRequest request) {
         return pricing.save(null, request);
     }
 
     @PatchMapping("/price-lists/{id}")
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public PriceListDetail update(@PathVariable UUID id, @Valid @RequestBody ListRequest request) {
         return pricing.save(id, request);
     }
 
     @PostMapping("/price-lists/{id}/items")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public PriceListDetail addTier(@PathVariable UUID id, @Valid @RequestBody TierRequest request) {
         return pricing.addTier(id, request);
     }

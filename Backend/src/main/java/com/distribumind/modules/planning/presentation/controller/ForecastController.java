@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/inventory/forecast")
-@PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+@PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN','WAREHOUSE')")
 public class ForecastController {
     private final ForecastService service;
 

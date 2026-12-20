@@ -10,12 +10,12 @@ const titles = { new: 'New sales order', edit: 'Edit draft', view: 'Sales order'
 export function SalesOrdersPage({ fulfilmentMode = false }) {
   const {t:tr,error:localError,money,date,status:localStatus}=useI18n('operations')
   const roles = useOutletContext()?.roles || []
-  const manager = roles.includes('MANAGER')
-  const finance = roles.includes('FINANCE')
+  const manager = roles.some(role => ['MANAGER','SUPER_ADMIN'].includes(role))
+  const finance = roles.some(role => ['FINANCE','SUPER_ADMIN'].includes(role))
   const canWrite = !fulfilmentMode && (manager || roles.includes('SALES_REP'))
-  const canFulfil = fulfilmentMode && roles.includes('WAREHOUSE')
+  const canFulfil = fulfilmentMode && roles.some(role=>['WAREHOUSE','SUPER_ADMIN'].includes(role))
   const canRead = manager || roles.some(role => ['WAREHOUSE', 'FINANCE', 'DELIVERY_COORDINATOR', 'SALES_REP', 'SUPER_ADMIN'].includes(role))
-  const needsCustomers = manager || roles.includes('SALES_REP') || roles.includes('FINANCE')
+  const needsCustomers = manager || roles.includes('SALES_REP') || roles.some(role=>['FINANCE','SUPER_ADMIN'].includes(role))
   const [records, setRecords] = useState(null)
   const [options, setOptions] = useState(null)
   const [error, setError] = useState('')
@@ -124,7 +124,7 @@ export function SalesOrdersPage({ fulfilmentMode = false }) {
 
 function SalesOrderDialog({ action, detail, history, requests, payments, shipments, options, canFulfil, onClose, onSaved }) {
   const {t:tr,error:localError,money,date,status:localStatus}=useI18n('operations')
-  const manager=useOutletContext()?.roles?.includes('MANAGER')
+  const manager=useOutletContext()?.roles?.some(role => ['MANAGER','SUPER_ADMIN'].includes(role))
   const dialog = useRef(null)
   const order = detail?.order
   function reservedPlanning(line) {

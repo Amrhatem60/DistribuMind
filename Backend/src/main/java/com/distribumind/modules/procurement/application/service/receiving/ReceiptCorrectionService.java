@@ -110,7 +110,7 @@ public class ReceiptCorrectionService {
             """;
     private static final String LIVE_ROLE = """
             SELECT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id
-                JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND u.is_active AND r.name=?)
+                JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND u.is_active AND (r.name=? OR (r.name='SUPER_ADMIN' AND ? IN ('WAREHOUSE','FINANCE'))))
             """;
 
     @RetryInventoryTransaction
@@ -175,7 +175,7 @@ public class ReceiptCorrectionService {
         if (!access.canOperate(site, false) || !liveRole(actor, "WAREHOUSE")) throw WarehouseAccess.missing();
         return jdbc.query("""
                 SELECT DISTINCT u.id,u.full_name FROM users u JOIN user_roles ur ON ur.user_id=u.id
-                JOIN roles r ON r.id=ur.role_id WHERE u.is_active AND r.name='FINANCE' AND u.id<>? ORDER BY u.full_name,u.id
+                JOIN roles r ON r.id=ur.role_id WHERE u.is_active AND r.name IN ('FINANCE','SUPER_ADMIN') AND u.id<>? ORDER BY u.full_name,u.id
                 """, (rs,row) -> new FinanceReviewer(uuid(rs,"id"),rs.getString("full_name")), actor);
     }
 
@@ -193,7 +193,7 @@ public class ReceiptCorrectionService {
     @Transactional(readOnly=true)
     public List<View> financeQueue() {
         UUID actor = access.actor();
-        if (!access.hasRole("FINANCE") || !liveRole(actor,"FINANCE")) throw WarehouseAccess.missing();
+        if (!(access.hasRole("FINANCE") || access.hasRole("SUPER_ADMIN")) || !liveRole(actor,"FINANCE")) throw WarehouseAccess.missing();
         return jdbc.queryForList("SELECT id FROM receipt_corrections WHERE finance_reviewer_id=? ORDER BY id",
                 UUID.class,actor).stream().map(id -> view(find(id,false))).toList();
     }
@@ -201,7 +201,7 @@ public class ReceiptCorrectionService {
     private void authorize(Case current, Action action) {
         if (action == Action.REVIEW_FINANCE || action == Action.ESCALATE ||
                 (action == Action.REJECT && current.finance().equals(access.actor()))) {
-            access.lockActiveRole("FINANCE");
+            access.lockCommercialCapability("FINANCE");
             if (!current.finance().equals(access.actor())) throw WarehouseAccess.missing();
             access.requireCommercialSite(current.line().site());
         } else if (action == Action.VERIFY_SITE || action == Action.REJECT) {
@@ -216,7 +216,7 @@ public class ReceiptCorrectionService {
     private List<Action> actions(Case c) {
         if (List.of("POSTED","REJECTED").contains(c.state())) return List.of();
         UUID actor = access.actor();
-        boolean finance = actor.equals(c.finance()) && access.hasRole("FINANCE") && liveRole(actor,"FINANCE");
+        boolean finance = actor.equals(c.finance()) && (access.hasRole("FINANCE") || access.hasRole("SUPER_ADMIN")) && liveRole(actor,"FINANCE");
         if (finance) return switch (c.state()) {
             case "SITE_VERIFIED", "FINANCE_HOLD" -> List.of(Action.REVIEW_FINANCE,Action.ESCALATE,Action.REJECT);
             case "APPROVED", "ESCALATED" -> List.of(Action.ESCALATE,Action.REJECT);
@@ -344,13 +344,17 @@ public class ReceiptCorrectionService {
     }
 
     private boolean liveRole(UUID actor, String role) {
-        return Boolean.TRUE.equals(jdbc.queryForObject(LIVE_ROLE,Boolean.class,actor,role));
+        return Boolean.TRUE.equals(jdbc.queryForObject(LIVE_ROLE,Boolean.class,actor,role,role));
     }
 
     private boolean liveAssignment(UUID actor,UUID assignment,UUID site,boolean primary) {
-        return actor!=null && liveRole(actor,"WAREHOUSE") && Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM warehouse_assignments
-                WHERE ends_at IS NULL AND starts_at<=clock_timestamp() AND id=? AND user_id=? AND warehouse_id=? AND (NOT ? OR kind='PRIMARY_MANAGER'))
+        return actor!=null && Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM warehouse_assignments a JOIN users u ON u.id=a.user_id AND u.is_active
+                WHERE a.ends_at IS NULL AND a.starts_at<=clock_timestamp() AND a.id=? AND a.user_id=? AND a.warehouse_id=?
+                  AND ((a.kind IN ('PRIMARY_MANAGER','MEMBER') AND (NOT ? OR a.kind='PRIMARY_MANAGER')
+                        AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.name='WAREHOUSE'))
+                    OR (a.kind='SUPER_ADMIN_ACCESS'
+                        AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.name='SUPER_ADMIN'))))
                 """,Boolean.class,assignment,actor,site,primary));
     }
 
@@ -410,7 +414,7 @@ public class ReceiptCorrectionService {
                 WHERE correction_id=? ORDER BY recorded_at,id
                 """,(rs,row)->new History(rs.getInt(1),rs.getString(2),rs.getString(3),uuid(rs,"actor_id"),
                 rs.getObject(5,OffsetDateTime.class).toInstant(),rs.getString("note")),c.id());
-        boolean finance=access.actor().equals(c.finance()) && access.hasRole("FINANCE") && liveRole(c.finance(),"FINANCE");
+        boolean finance=access.actor().equals(c.finance()) && (access.hasRole("FINANCE") || access.hasRole("SUPER_ADMIN")) && liveRole(c.finance(),"FINANCE");
         return new View(c.id(),l.receipt(),l.number(),l.item(),l.site(),l.name(),c.revision(),c.state(),l.physical(),l.accepted(),
                 c.accepted(),c.rejected(),c.reason(),c.reference(),c.hold(),c.requester(),c.finance(),actions(c),history,
                 finance ? financeScope(c) : null,finance ? evidence(c) : null);

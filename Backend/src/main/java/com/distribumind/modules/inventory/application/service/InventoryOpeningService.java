@@ -58,7 +58,7 @@ public class InventoryOpeningService {
     @RetryInventoryTransaction
     public void approve(UUID id) {
         requireEnabled();
-        if (!access.hasRole("FINANCE")) throw WarehouseAccess.missing();
+        if (!access.hasRole("FINANCE") && !access.hasRole("SUPER_ADMIN")) throw WarehouseAccess.missing();
         var evidence = jdbc.queryForList("""
                 SELECT payload::text FROM operation_reviews WHERE operation=? AND record_id=?
                 """, String.class, REVIEW, id).stream().findFirst().map(this::decode).orElseThrow(WarehouseAccess::missing);

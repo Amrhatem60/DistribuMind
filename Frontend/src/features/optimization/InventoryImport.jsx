@@ -1,7 +1,9 @@
+import {useI18n} from '../../i18n/LocaleProvider'
 import { useEffect, useRef, useState } from 'react'
 import { apiRequest } from '../../services/api'
 
 export function InventoryImport({ onImport, initialProduct }) {
+  const {t:localizeUi}=useI18n('biSuite')
   const [query, setQuery] = useState('')
   const [products, setProducts] = useState(null)
   const [productId, setProductId] = useState('')
@@ -77,10 +79,10 @@ export function InventoryImport({ onImport, initialProduct }) {
   }
 
   return <details className="or-import" open={initialProduct ? true : undefined}>
-    <summary>Use available ERP stock</summary>
-    <p>Import one product’s visible available stock into a new scenario. Enter demand, eligible lanes and costs.</p>
+    <summary>{localizeUi("Use available ERP stock")}</summary>
+    <p>{localizeUi("Import one product’s visible available stock into a new scenario. Enter demand, eligible lanes and costs.")}</p>
     <div className="or-import-controls">
-      <input aria-label="Find product by name or SKU" placeholder="Product name or SKU" value={query}
+      <input aria-label={localizeUi("Find product by name or SKU")} placeholder={localizeUi("Product name or SKU")} value={query}
         maxLength={150} onChange={event => setQuery(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Enter') {
@@ -88,18 +90,18 @@ export function InventoryImport({ onImport, initialProduct }) {
             if (!busy && query.trim()) search()
           }
         }} />
-      <button type="button" className="secondary-button" disabled={busy || !query.trim()} onClick={search}>Find product</button>
+      <button type="button" className="secondary-button" disabled={busy || !query.trim()} onClick={search}>{localizeUi("Find product")}</button>
       {!!products?.length && <>
-        <select aria-label="ERP product" value={productId} onChange={event => setProductId(event.target.value)}>
-          <option value="">Choose a product…</option>
+        <select aria-label={localizeUi("ERP product")} value={productId} onChange={event => setProductId(event.target.value)}>
+          <option value="">{localizeUi("Choose a product…")}</option>
           {products.map(product => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}
         </select>
-        <button type="button" className="secondary-button" disabled={busy || !productId} onClick={importStock}>Start from stock</button>
+        <button type="button" className="secondary-button" disabled={busy || !productId} onClick={importStock}>{localizeUi("Start from stock")}</button>
       </>}
     </div>
-    {busy && <p role="status">Reading ERP data…</p>}
+    {busy && <p role="status">{localizeUi("Reading ERP data…")}</p>}
     {message && <p role="status">{message}</p>}
-    {products?.length === 0 && <p role="status">No active products on this page.</p>}
+    {products?.length === 0 && <p role="status">{localizeUi("No active products on this page.")}</p>}
     {error && <p className="module-error" role="alert">{error}</p>}
   </details>
 }

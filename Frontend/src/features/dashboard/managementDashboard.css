@@ -15,7 +15,7 @@
 .exec-metric-groups { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: .75rem; padding: .8rem; }
 .exec-metric-group { min-width: 0; background: #f2f6fa; padding: .75rem; border-radius: .45rem; }
 .exec-metric-group h3 { margin: 0 0 .55rem; }
-.exec-metric-group dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8.75rem),1fr)); margin: 0; gap: .65rem .8rem; }
+.exec-metric-group dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10.5rem),1fr)); margin: 0; gap: .65rem .8rem; }
 .exec-metric-group dl div { min-width: 0; padding-block: .25rem; border-top: 1px solid #cad9e6; }
 .exec-metric-group dt { color: #45617c; font-weight: 650; font-size: .78rem; }
 .exec-metric-group dd { margin: .3rem 0 0; font-size: 1.05rem; font-weight: 730; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

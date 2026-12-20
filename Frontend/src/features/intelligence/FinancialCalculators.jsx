@@ -10,9 +10,9 @@ const models = {
 const freshFlow = (id) => ({ id, label: '', amount: '', years: '', date: '' })
 const initialValue = () => ({ mode: 'PRESENT_VALUE', timing: 'DATED', basis: 'NOMINAL', ratePercent: '', baseDate: today(), flows: [freshFlow(0)] })
 const initialEarly = () => ({ basis: 'NOMINAL', amount: '', discountPercent: '', ratePercent: '', asOf: today(), early: '', normal: '' })
-const demoValue = () => ({ ...initialValue(), mode: 'CONTRIBUTION', timing: 'FRACTIONAL', ratePercent: '25', flows: [
-  { ...freshFlow(0), label: 'Collection', amount: '100000', years: '0.5' },
-  { ...freshFlow(1), label: 'Product cost', amount: '-90000', years: '0' }
+const demoValue = t => ({ ...initialValue(), mode: 'CONTRIBUTION', timing: 'FRACTIONAL', ratePercent: '25', flows: [
+  { ...freshFlow(0), label: t('Collection'), amount: '100000', years: '0.5' },
+  { ...freshFlow(1), label: t('Product cost'), amount: '-90000', years: '0' }
 ] })
 function demoEarly() {
   const asOf = today()
@@ -59,7 +59,7 @@ export function FinancialCalculators({ endpoint, early = false }) {
   return <Panel title={early ? bt("Early payment comparison") : bt("Time value of money")}
     detail={early ? bt("Compare full and discounted collections at the same valuation date using ACT/365F.")
       : bt("Discount or compound scenario cash flows using annual effective rates. Dated calculations use actual calendar days divided by 365.")}>
-    <button className="bi-secondary" onClick={() => { setForm(early ? demoEarly() : demoValue()); setScenario(true) }}>
+    <button className="bi-secondary" onClick={() => { setForm(early ? demoEarly() : demoValue(bt)); setScenario(true) }}>
       {early ? bt("Load illustrative offer") : bt("Load illustrative sale")}
     </button>
     {scenario && <p className="bi-notice">{early ? bt("Illustrative offer · 2% discount to collect 60 days earlier.")
@@ -98,13 +98,14 @@ export function FinancialCalculators({ endpoint, early = false }) {
         <button className="bi-primary">{running ? bt("Calculating…") : early ? bt("Compare collections") : bt("Calculate")}</button>
       </fieldset>
     </form>
-    <p className="bi-period">Enter amounts and rates on the same basis. Use a negative amount for a modeled outflow in a multi-flow scenario. Scenarios are advisory.</p>
-    {visible.error && <p role="alert" className="bi-error">{visible.error}</p>}
+    <p className="bi-period">{bt("Enter amounts and rates on the same basis. Use a negative amount for a modeled outflow in a multi-flow scenario. Scenarios are advisory.")}</p>
+    {visible.error && <p role="alert" className="bi-error">{bt(visible.error)}</p>}
     {visible.result && (early ? <EarlyResult result={visible.result} /> : <ValueResult result={visible.result} scenario={scenario} />)}
   </Panel>
 }
 
 function ValueResult({ result, scenario }) {
+  const {t:localizeUi}=useI18n('biSuite')
   const { money, qty } = useReportFormat()
   const forward = result.mode === 'FUTURE_VALUE' || result.mode === 'REQUIRED_COLLECTION'
   return <div className="bi-result" role="status">
@@ -113,11 +114,12 @@ function ValueResult({ result, scenario }) {
     <Table columns={['Cash flow', 'Years', 'Entered amount', 'Factor', forward ? 'Future equivalent' : 'Present equivalent']}
       rows={result.values.map((r, i) => [i, r.label, qty(r.years), money(r.amount), r.factor.toLocaleString('en-EG', { maximumFractionDigits: 10 }), money(r.equivalent)])} />
     <Trend rows={result.values} dateKey="label" series={[['amount', 'Entered amount'], ['equivalent', forward ? 'Future equivalent' : 'Present equivalent']]} />
-    {scenario && <p className="bi-notice">The delayed collection reduces the economic value of the sale. The negative discounted contribution measures time-adjusted value, while the undiscounted contribution is EGP 10,000.</p>}
+    {scenario && <p className="bi-notice">{localizeUi("The delayed collection reduces the economic value of the sale. The negative discounted contribution measures time-adjusted value, while the undiscounted contribution is EGP 10,000.")}</p>}
   </div>
 }
 
 function EarlyResult({ result }) {
+  const {t:localizeUi}=useI18n('biSuite')
   const { money, pct } = useReportFormat()
   const comparison = result.benefit > 0 ? 'The early offer has the higher present value.' :
     result.benefit < 0 ? 'The full normal-date collection has the higher present value.' : 'The options have equal present value at the stated precision.'
@@ -125,8 +127,8 @@ function EarlyResult({ result }) {
     <Metrics items={[[ 'Early collection PV', money(result.earlyPresentValue)], ['Normal collection PV', money(result.normalPresentValue)],
       ['Early collection benefit', money(result.benefit)], ['Break-even discount', pct(result.breakEvenDiscountPercent)],
       ['Implied annual financing cost', pct(result.impliedAnnualPercent)]]} />
-    <Trend dateKey="label" rows={[{ label: 'Early', collection: result.earlyCollection, pv: result.earlyPresentValue },
-      { label: 'Normal', collection: result.normalCollection, pv: result.normalPresentValue }]} series={[[ 'collection', 'Collection' ], ['pv', 'Present value']]} />
-    <p className="bi-notice">{comparison} The comparison assumes collection on the entered dates and excludes additional costs or default risk.</p>
+    <Trend dateKey="label" rows={[{ label: localizeUi('Early'), collection: result.earlyCollection, pv: result.earlyPresentValue },
+      { label: localizeUi('Normal'), collection: result.normalCollection, pv: result.normalPresentValue }]} series={[[ 'collection', 'Collection' ], ['pv', 'Present value']]} />
+    <p className="bi-notice">{localizeUi(comparison)}{" "+localizeUi("The comparison assumes collection on the entered dates and excludes additional costs or default risk.")}</p>
   </div>
 }

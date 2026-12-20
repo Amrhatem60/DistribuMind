@@ -90,15 +90,15 @@ public class BillingRepository implements PrepaidFunds {
         return jdbc.query("""
                 SELECT i.id, i.invoice_number FROM invoices i
                 WHERE i.status IN ('ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'OVERDUE')
-                  AND NOT EXISTS (SELECT 1 FROM invoice_receiving_sites s WHERE s.invoice_id=i.id AND NOT EXISTS
-                    (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=s.warehouse_id))
+                  AND (EXISTS (SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND u.is_active AND r.name='SUPER_ADMIN') OR NOT EXISTS (SELECT 1 FROM invoice_receiving_sites s WHERE s.invoice_id=i.id AND NOT EXISTS
+                    (SELECT 1 FROM current_warehouse_assignments a WHERE a.user_id=? AND a.warehouse_id=s.warehouse_id)))
                   AND i.sales_order_id IS NOT NULL AND EXISTS (SELECT 1 FROM invoice_items item
                       JOIN fulfilment_items issued ON issued.id=item.fulfilment_item_id
                       JOIN sales_shipments shipment ON shipment.id=issued.fulfilment_id AND shipment.status='DELIVERED'
                       WHERE item.invoice_id = i.id)
                 ORDER BY i.issue_date DESC, i.created_at DESC, i.id LIMIT ? OFFSET ?
                 """, (rs, row) -> new InvoiceReference(rs.getObject("id", UUID.class), rs.getString("invoice_number")),
-                actor,size, (long) page * size);
+                actor,actor,size, (long) page * size);
     }
 
     public Optional<String> printableSnapshot(UUID id) {

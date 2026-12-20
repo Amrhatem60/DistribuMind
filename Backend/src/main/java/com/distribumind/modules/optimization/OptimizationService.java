@@ -35,7 +35,7 @@ public class OptimizationService {
         return solveScenario(scenario);
     }
 
-    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN','WAREHOUSE')")
     public Result solveEoq(Eoq input, String quantityUnit, String currency) {
         return solveScenario(new Scenario(Type.EOQ, quantityUnit, currency, null, null, input, null));
     }

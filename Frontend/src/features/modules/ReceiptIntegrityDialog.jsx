@@ -6,12 +6,11 @@ const labels = {
   VERIFY_SITE: 'Verify source evidence', REVIEW_FINANCE: 'Review financial evidence', POST: 'Post correction',
   RESUBMIT: 'Request fresh review', REJECT: 'Reject request', ESCALATE: 'Escalate hold',
 }
-const human = text => text?.replaceAll('_', ' ').toLowerCase()
 const send = (path, body) => apiRequest(path, { method: 'POST', body: JSON.stringify(body) })
 const asInstant = value => value ? new Date(value).toISOString() : null
 
 export default function ReceiptIntegrityDialog({ action, record, onClose, onSaved }) {
-  const {t:tr,error:localError}=useI18n('operations')
+  const {t:tr,error:localError,status:human,date}=useI18n('operations')
   const dialog = useRef(null)
   const retry = useRef(null)
   const [data, setData] = useState(null)
@@ -60,7 +59,7 @@ export default function ReceiptIntegrityDialog({ action, record, onClose, onSave
       retry.current = null
       if (replacement) { onSaved(success); return }
       setSelected(null)
-      setMessage(result?.state === 'FINANCE_HOLD' ? `Financial hold · ${human(result.holdReason)}` : success)
+      setMessage(result?.state === 'FINANCE_HOLD' ? `${tr('Financial hold ·')} ${human(result.holdReason)}` : success)
       setData(await load())
     } catch (cause) { setError(cause.message) }
     finally { setSaving(false) }
@@ -146,7 +145,7 @@ export default function ReceiptIntegrityDialog({ action, record, onClose, onSave
       <p>{tr("Gross")+" "}{item.grossPhysical}{" "+tr("physical,")+" "}{item.grossAccepted}{" "+tr("accepted. Requested reduction")+" "}{item.approvedAcceptedCorrection}{" "+tr("accepted,")+" "}{item.approvedRejectedCorrection}{" "+tr("rejected.")}</p>
       <p>{item.reason}{" "+tr("· Evidence")+" "}{item.sourceReference}{" "+tr("· Revision")+" "}{item.revision}</p>
       {item.holdReason && <p role="status">{tr("Financial hold ·")+" "}{human(item.holdReason)}</p>}
-      <ol>{item.history.map((entry, index) => <li key={`${entry.recordedAt}-${index}`}>{human(entry.action)} · {human(entry.state)} · {new Date(entry.recordedAt).toLocaleString()}{entry.note ? ` ? ${entry.note}` : ''}</li>)}</ol>
+      <ol>{item.history.map((entry, index) => <li key={`${entry.recordedAt}-${index}`}>{human(entry.action)} · {human(entry.state)} · {date(entry.recordedAt,{dateStyle:'medium',timeStyle:'short'})}{entry.note ? ` ? ${entry.note}` : ''}</li>)}</ol>
       {item.financeEvidence && <p>{tr("Supplier evidence")+" "}{item.financeEvidence.supplierReference || tr("unverified")}{" "+tr("· Period")+" "}{item.financeEvidence.periodReference || tr("unverified")}</p>}
       <div className="toolbar-actions">{item.actions.map(name => <button type="button" className="secondary-button" key={name} disabled={saving}
         onClick={() => setSelected({ id: item.id, name })}>{tr(labels[name])}</button>)}</div>

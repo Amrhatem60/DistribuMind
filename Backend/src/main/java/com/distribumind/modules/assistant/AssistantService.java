@@ -185,7 +185,7 @@ public class AssistantService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Start a new chat to continue.");
         }
         quota.reserve(owner);
-        long messageId = insert(id, "user", question, false, null, List.of());
+        long messageId = insert(id, "user", question, false, null, Map.of("accessScope", scopeStamp(owner)));
         jdbc.update("""
                 INSERT INTO assistant_requests(conversation_id,request_id,user_message_id,state,attempt,lease_until)
                 VALUES(?,?,?,'PROCESSING',1,clock_timestamp() + (? * interval '1 second'))
@@ -225,14 +225,14 @@ public class AssistantService {
             return local("Enter a valid filter, date range, or calculation input.");
         }
         var roles = liveRoles(owner);
-        boolean manager = roles.contains("MANAGER");
-        boolean enterprise = manager || roles.contains("SUPER_ADMIN");
+        boolean manager = AssistantAccessPolicy.global(roles);
+        boolean enterprise = manager || AssistantAccessPolicy.finance(roles, question.intent());
         boolean credit = question.intent() == AssistantQuestion.Intent.CUSTOMER_CREDITS;
-        if (AssistantQueries.financial(question) && !enterprise || AssistantQueries.managerOnly(question) && !manager) {
+        if (!AssistantAccessPolicy.allows(roles, question.intent())) {
             return local(question.language().equals("ar") ? "دورك الحالي لا يسمح بعرض هذه البيانات."
                     : "Your assigned role does not grant access to this business data.");
         }
-        if (credit && !roles.contains("FINANCE")) {
+        if (credit && !roles.contains("FINANCE") && !roles.contains("SUPER_ADMIN")) {
             return local("Customer credit-note balances require the Finance role in addition to Assistant access.");
         }
         if (question.intent() == AssistantQuestion.Intent.FORECAST_FOLLOWUP ||
@@ -249,12 +249,14 @@ public class AssistantService {
                     AssistantQuestion.Intent.EMBEDDED_OPTIMIZATION,AssistantQuestion.Intent.PROCUREMENT_OPTIMIZATION).contains(prior.intent())) return local("Run a supported optimization scenario first.");
             question = new AssistantQuestion(prior.intent(), question.language(), prior.from(), prior.to(), prior.filters(), prior.text());
         }
-        boolean protectedFacts = enterprise && AssistantQueries.protectedFacts(question);
+        if (!AssistantAccessPolicy.allows(roles, question.intent())) return local("Your assigned role does not grant access to this business data.");
+        boolean scoped = AssistantAccessPolicy.scoped(roles, question.intent());
+        boolean protectedFacts = manager && AssistantQueries.protectedFacts(question);
         markAccess(conversation, owner, requestId, protectedFacts, manager && AssistantQueries.managerOnly(question), credit);
         AssistantQueries.Context context;
         try {
             owned(conversation, owner);
-            context = queries.query(question, enterprise, manager);
+            context = scoped ? queries.scopedQuery(question,owner) : queries.query(question, enterprise, manager);
         } catch (IllegalArgumentException invalid) {
             return local(invalid.getMessage());
         } catch (NotFoundException | org.springframework.security.access.AccessDeniedException invalid) {
@@ -286,7 +288,7 @@ public class AssistantService {
                 "limitations", List.of("Exact figures and reporting definitions are rendered locally."));
         String language = question.language();
         var reply = facts.isEmpty() ? java.util.Optional.<AiServiceClient.AiExplanationResponse>empty() : ai.assistant(payload);
-        boolean legacyAdminStock = !enterprise && context.analysis() == null &&
+        boolean legacyAdminStock = !enterprise && !scoped && context.analysis() == null &&
                 (question.intent() == AssistantQuestion.Intent.INVENTORY || question.intent() == AssistantQuestion.Intent.STOCK_ALERTS);
         if (reply.isEmpty() && legacyAdminStock) return new Answer(null,List.of(),null,null);
         var safe = reply.filter(AssistantService::safeExplanation)
@@ -347,14 +349,14 @@ public class AssistantService {
             lockOwner(owner);
             owned(conversation, owner);
             var roles = liveRoles(owner);
-            if (manager && !roles.contains("MANAGER")
+            if (manager && !AssistantAccessPolicy.global(roles)
                     || enterprise && !roles.contains("MANAGER") && !roles.contains("SUPER_ADMIN")
-                    || credit && !roles.contains("FINANCE")) {
+                    || credit && !roles.contains("FINANCE") && !roles.contains("SUPER_ADMIN")) {
                 throw new NotFoundException("Conversation not found");
             }
             if (manager) jdbc.update("UPDATE assistant_conversations SET manager_required=true WHERE id=?", conversation);
-            if (enterprise) jdbc.update("""
-                    UPDATE assistant_messages SET metrics=jsonb_build_object('scope','enterprise','financeRequired',CAST(? AS boolean))
+            if (enterprise || credit) jdbc.update("""
+                    UPDATE assistant_messages SET metrics=metrics || jsonb_build_object('scope','enterprise','financeRequired',CAST(? AS boolean))
                     WHERE id=(SELECT user_message_id FROM assistant_requests WHERE conversation_id=? AND request_id=?)
                     """, credit, conversation, requestId);
         });
@@ -370,18 +372,46 @@ public class AssistantService {
         return length <= 72 ? flat : flat.substring(0,flat.offsetByCodePoints(0,69)).stripTrailing() + "…";
     }
 
+    private static final String SCOPE_STAMP = """
+            jsonb_build_object(
+              'roles', COALESCE((SELECT jsonb_agg(r.name ORDER BY r.name)
+                FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=OWNER_ID),'[]'::jsonb),
+              'assignments', COALESCE((SELECT jsonb_agg(a.id::text ORDER BY a.id::text)
+                FROM warehouse_assignments a JOIN warehouses w ON w.id=a.warehouse_id
+                WHERE a.user_id=OWNER_ID AND a.ends_at IS NULL AND a.starts_at<=clock_timestamp()
+                  AND w.active AND w.operational_active
+                  AND EXISTS (SELECT 1 FROM current_warehouse_assignments c WHERE c.user_id=a.user_id
+                        AND c.warehouse_id=a.warehouse_id AND c.kind=a.kind)),'[]'::jsonb))
+            """;
+
+    private com.fasterxml.jackson.databind.JsonNode scopeStamp(UUID owner) {
+        try {
+            return json.readTree(jdbc.queryForObject("SELECT "+SCOPE_STAMP.replace("OWNER_ID","u.id")
+                    +" FROM users u WHERE u.id=? AND u.is_active",String.class,owner));
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("Could not capture authorization scope",failure);
+        }
+    }
+
     private static final String VISIBLE = """
             EXISTS (SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles role ON role.id=ur.role_id
                     WHERE u.id=assistant_conversations.owner_id AND u.is_active
-                    AND (role.name='MANAGER' OR (role.name='SUPER_ADMIN' AND NOT manager_required)
+                    AND (role.name='MANAGER' OR role.name='SUPER_ADMIN'
                          OR (role.name='ADMIN' AND NOT manager_required AND NOT EXISTS (
                              SELECT 1 FROM assistant_messages message WHERE message.conversation_id=assistant_conversations.id
                              AND (message.metrics @> '{"scope":"enterprise"}'::jsonb
-                                  OR message.metrics @> '[{"name":"Current issued receivables"}]'::jsonb)))))
+                                  OR message.metrics @> '[{"name":"Current issued receivables"}]'::jsonb)))
+                         OR (role.name IN ('WAREHOUSE','PURCHASING','FINANCE') AND NOT EXISTS (
+                             SELECT 1 FROM assistant_messages message WHERE message.conversation_id=assistant_conversations.id
+                             AND message.speaker='user' AND NOT COALESCE(jsonb_typeof(message.metrics)='object' AND jsonb_exists(message.metrics,'accessScope'),false)))))
             AND (NOT EXISTS (SELECT 1 FROM assistant_messages m WHERE m.conversation_id=assistant_conversations.id
                               AND m.metrics @> '{"financeRequired":true}'::jsonb)
                  OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
-                            WHERE ur.user_id=assistant_conversations.owner_id AND r.name='FINANCE'))
+                            WHERE ur.user_id=assistant_conversations.owner_id AND r.name IN ('FINANCE','SUPER_ADMIN')))
+            AND NOT EXISTS (SELECT 1 FROM assistant_messages m WHERE m.conversation_id=assistant_conversations.id
+                AND m.speaker='user' AND jsonb_typeof(m.metrics)='object' AND jsonb_exists(m.metrics,'accessScope')
+                AND m.metrics->'accessScope' <> (""" + SCOPE_STAMP.replace("OWNER_ID","assistant_conversations.owner_id") + """
+            ))
             """;
 
     private List<String> liveRoles(UUID owner) {

@@ -23,7 +23,7 @@ public class GoodsReceiptService {
  public GoodsReceiptResponse create(GoodsReceiptRequest request) {
   PurchaseOrder po = orders.findDetailedByIdForUpdate(request.purchaseOrderId())
           .orElseThrow(() -> new NotFoundException("Purchase order not found"));
-  access.requireOperation(request.warehouseId(), "WAREHOUSE");
+  access.requireCompanyOperation(request.warehouseId(), "WAREHOUSE");
   UUID plan = plans.activeForSite(po.getId(), request.warehouseId());
   requireReceivable(po);
   if (request.receivedDate().isBefore(po.getOrderDate())) {
@@ -55,7 +55,7 @@ public class GoodsReceiptService {
   GoodsReceipt receipt=receipts.findByIdForUpdate(id).orElseThrow(()->WarehouseAccess.missing());
   PurchaseOrder po=orders.findDetailedByIdForUpdate(receipt.getPurchaseOrder().getId())
           .orElseThrow(()->new NotFoundException("Purchase order not found"));
-  access.requireOperation(receipt.getWarehouseId(), "WAREHOUSE");
+  access.requireCompanyOperation(receipt.getWarehouseId(), "WAREHOUSE");
   if(receipt.getStatus()!=GoodsReceiptStatus.DRAFT)throw new ConflictException("Only draft goods receipts can be posted");
   UUID plan = plans.activeForSite(po.getId(),receipt.getWarehouseId());
   if (receipt.getReceivingPlanId()!=null && !plan.equals(receipt.getReceivingPlanId())) {

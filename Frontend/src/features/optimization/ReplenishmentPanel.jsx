@@ -10,7 +10,7 @@ export function ReplenishmentPanel({ productId, warehouseId='', onApply, allowsD
   const {t:tr,number,unit:displayUnit,error:localError}=useI18n('operations')
   const value=(quantity,unit)=>quantity==null?tr('Unavailable'):`${number(quantity,{maximumFractionDigits:3})} ${displayUnit(unit)}`
   const roles=useOutletContext()?.roles || []
-  const allowed=roles.some(role=>role==='MANAGER'||role==='PURCHASING')
+  const allowed=roles.some(role=>['MANAGER','PURCHASING','SUPER_ADMIN'].includes(role))
   const [open,setOpen]=useState(false)
   const [options,setOptions]=useState(null)
   const [site,setSite]=useState(warehouseId)
@@ -112,13 +112,13 @@ export function ReplenishmentPanel({ productId, warehouseId='', onApply, allowsD
       </div>}
       {error&&<p role="alert" className="module-error">{localError(error)}</p>}
       {result&&<>
-        <p className="decision-evidence" role="status">{result.result.confidence==='LIMITED'?tr("Limited confidence — review evidence"):result.result.status.replaceAll('_',' ')} · {result.result.selectedModel||tr("Model unavailable")}</p>
+        <p className="decision-evidence" role="status">{result.result.confidence==='LIMITED'?tr("Limited confidence — review evidence"):tr(result.result.status)} · {tr(result.result.selectedModel||'Model unavailable')}</p>
         <dl className="decision-context-metrics">{[
           ['Available inventory',result.inventory.available],['Expected issues',result.result.total],
           ['Outstanding demand',result.commitments.openDemand],['Authorized incoming',result.commitments.authorizedIncoming],
           ['Projected shortage',plan?.shortage],['Projected remaining',plan?.remainingAfterHorizon],
           ['Replenishment estimate',plan?.replenishment],['Economic order quantity',orderQuantity],
-        ].map(([label,n])=><div key={label}><dt>{label}</dt><dd>{value(n,unit)}</dd></div>)}</dl>
+        ].map(([label,n])=><div key={label}><dt>{tr(label)}</dt><dd>{value(n,unit)}</dd></div>)}</dl>
         <p>{tr("Coverage:")+" "}{plan?.stockCoverageDays!=null?value(plan.stockCoverageDays,'days'):plan?.coverageAtLeastDays!=null?'At least '+plan.coverageAtLeastDays+' days':tr("Unavailable")}{tr(". Lead-time demand:")+" "}{value(plan?.leadTimeDemand,unit)}{tr(". Safety stock:")+" "}{value(plan?.safetyStock,unit)}{tr(". Stock and commitments are reported separately.")}</p>
         <p>{tr("EOQ balances annual ordering and holding costs. Current stock, coverage and commitments inform the purchase timing decision.")}</p>
         {onApply&&eligible&&draftQuantity!=null&&<button type="button" className="secondary-button"
@@ -130,17 +130,17 @@ export function ReplenishmentPanel({ productId, warehouseId='', onApply, allowsD
               <label key={key}>{tr(label)}<input aria-label={label} type="number" step="any" value={limits[key]}
                 onChange={event=>{request.current?.abort();setBusy(false);setConstrained(null);setLimits({...limits,[key]:event.target.value})}}/></label>)}</div>
           <button type="button" className="secondary-button" disabled={busy} onClick={()=>advancedEstimate()}>{tr("Calculate constrained quantity")}</button>
-          {constrained&&<p role="status">{constrained.optimization?.status||tr("Forecast unavailable")}{" "+tr("· Constrained order")+" "}{value(constrained.optimization?.recommended?.quantity,unit)}</p>}
+          {constrained&&<p role="status">{tr(constrained.optimization?.status||'Forecast unavailable')}{" "+tr("· Constrained order")+" "}{value(constrained.optimization?.recommended?.quantity,unit)}</p>}
           {constrained?.optimization?.status==='OPTIMAL'&&<button type="button" disabled={busy} className="secondary-button"
             onClick={()=>advancedEstimate(true)}>{tr("Revalidate and apply constrained order")}</button>}
         </details>}
         {!onApply&&<div className="decision-context-links">
           <Link to={'/demand-planning?'+new URLSearchParams({productId,warehouseId:site,horizon:'30'})}>{tr("Open Forecasting")}</Link>
-          {roles.includes('MANAGER')&&result.eoq&&<Link to="/operations-research?type=EOQ" state={{decision:{
+          {roles.some(role=>['MANAGER','SUPER_ADMIN'].includes(role))&&result.eoq&&<Link to="/operations-research?type=EOQ" state={{decision:{
             unit,annualDemand:result.eoq.annualizedDemand,orderingCost:cost.ordering,holdingCost:cost.holding,
             label:'Eligible Forecasting V2 result · '+result.product.name}}}>{tr("Review in Decision Intelligence")}</Link>}
         </div>}
-        <details><summary>{tr("Evidence and limitations")}</summary><ul>{result.limitations.map(note=><li key={note}>{note}</li>)}</ul></details>
+        <details><summary>{tr("Evidence and limitations")}</summary><ul>{result.limitations.map(note=><li key={note}>{tr(note)}</li>)}</ul></details>
       </>}
     </div>}
   </div>

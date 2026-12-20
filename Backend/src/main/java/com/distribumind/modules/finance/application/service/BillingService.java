@@ -101,7 +101,7 @@ public class BillingService implements ReturnBilling {
     }
 
     public InvoiceDetail createInvoice(InvoiceRequest request) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         var order = sales.read(request.salesOrderId(), true);
         var selected = new HashSet<>(request.fulfilmentIds());
         var items = order.items().stream().filter(item -> selected.contains(item.fulfilmentId())).toList();
@@ -127,7 +127,7 @@ public class BillingService implements ReturnBilling {
     }
 
     public InvoiceDetail issue(UUID id) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         var customer = customers.lockForOrdering(findInvoice(id, false).customerId());
         var invoice = findInvoice(id, true);
         if (List.of("UNPAID", "PARTIALLY_PAID", "PAID", "OVERDUE").contains(invoice.status())) return detail(invoice);
@@ -153,7 +153,7 @@ public class BillingService implements ReturnBilling {
     }
 
     public InvoiceDetail voidInvoice(UUID id, String reason) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         customers.lockForOrdering(findInvoice(id, false).customerId());
         var invoice = findInvoice(id, true);
         if ("VOID".equals(invoice.status())) return detail(invoice);
@@ -174,7 +174,7 @@ public class BillingService implements ReturnBilling {
     }
 
     public Payment recordPayment(UUID key, PaymentRequest request) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         customers.lockForOrdering(request.customerId());
         var previous = billing.payment(key);
         if (previous.isPresent()) return requireSamePayment(previous.get(), request);
@@ -208,7 +208,7 @@ public class BillingService implements ReturnBilling {
     }
 
     public Settlement applyPayment(UUID key, UUID paymentId, Allocation allocation) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         var payment = payment(paymentId);
         customers.lockForOrdering(payment.customerId());
         var invoice = findInvoice(allocation.invoiceId(), true);
@@ -220,7 +220,7 @@ public class BillingService implements ReturnBilling {
     }
 
     public Settlement applyCredit(UUID key, UUID creditId, Allocation allocation) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         var credit = settlements.credit(creditId).orElseThrow(() -> new NotFoundException("Customer credit not found"));
         customers.lockForOrdering(credit.customerId());
         var invoice = findInvoice(allocation.invoiceId(), true);
@@ -243,7 +243,7 @@ public class BillingService implements ReturnBilling {
     }
 
     public Correction requestCorrection(UUID key, UUID invoiceId, CorrectionRequest request) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         customers.lockForOrdering(findInvoice(invoiceId, false).customerId());
         var invoice = findInvoice(invoiceId, true);
         var prior = settlements.correction(key);
@@ -266,7 +266,7 @@ public class BillingService implements ReturnBilling {
     }
 
     public Correction approveCorrection(UUID invoiceId, UUID key) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         customers.lockForOrdering(findInvoice(invoiceId, false).customerId());
         var invoice = findInvoice(invoiceId, true);
         var proposal = settlements.correction(key).filter(row -> row.invoiceId().equals(invoiceId))
@@ -358,7 +358,7 @@ public class BillingService implements ReturnBilling {
 
     @Override
     public void creditReturn(UUID invoiceId, UUID returnId, BigDecimal amount) {
-        access.lockActiveRole("FINANCE");
+        access.lockCommercialCapability("FINANCE");
         customers.lockForOrdering(findInvoice(invoiceId, false).customerId());
         var invoice = findInvoice(invoiceId, true);
         String number = numbers.next("CREDIT_NOTE", "CN", businessDate());

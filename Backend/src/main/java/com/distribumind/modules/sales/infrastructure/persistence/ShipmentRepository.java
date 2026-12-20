@@ -33,13 +33,12 @@ public class ShipmentRepository {
 
     public List<Shipment> ready(UUID actor) {
         return jdbc.query(SHIPMENTS + """
-                WHERE shipment.status='PACKED' AND EXISTS (
-                    SELECT 1 FROM current_warehouse_assignments a WHERE a.warehouse_id=sale.warehouse_id AND a.user_id=?)
+                WHERE shipment.status='PACKED' AND (EXISTS (SELECT 1 FROM current_warehouse_assignments a WHERE a.warehouse_id=sale.warehouse_id AND a.user_id=?) OR EXISTS (SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND u.is_active AND r.name='SUPER_ADMIN'))
                   AND NOT EXISTS (
                     SELECT 1 FROM delivery_stops stop JOIN delivery_plans plan ON plan.id=stop.plan_id
                     WHERE stop.sales_shipment_id=shipment.id AND plan.status <> 'CANCELLED')
                 ORDER BY shipment.picked_at,shipment.id
-                """, this::shipment, actor);
+                """, this::shipment, actor, actor);
     }
 
     private Shipment shipment(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
@@ -100,9 +99,17 @@ public class ShipmentRepository {
                 JOIN users u ON u.id=a.user_id
                 WHERE shipment.id=? AND a.ends_at IS NULL AND u.is_active AND EXISTS (
                     SELECT 1 FROM user_roles assigned JOIN roles role ON role.id=assigned.role_id
-                    WHERE assigned.user_id=u.id AND role.name='WAREHOUSE')
+                    WHERE assigned.user_id=u.id AND ((a.kind IN ('MEMBER','PRIMARY_MANAGER') AND role.name='WAREHOUSE') OR (a.kind='SUPER_ADMIN_ACCESS' AND role.name='SUPER_ADMIN')))
                 FOR SHARE OF a,u
                 """, UUID.class, id).isEmpty();
+    }
+
+    public boolean assignedOutcomeActor(UUID shipment, UUID actor) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM delivery_stops stop JOIN delivery_plans plan ON plan.id=stop.plan_id
+                    WHERE stop.sales_shipment_id=? AND stop.fulfilment_id=? AND plan.driver_user_id=?
+                      AND plan.status='DISPATCHED')
+                """, Boolean.class, shipment, shipment, actor));
     }
 
     public boolean attached(UUID id) {

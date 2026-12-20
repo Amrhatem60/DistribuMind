@@ -1,4 +1,5 @@
-﻿import { useEffect } from 'react'
+import {useI18n} from '../i18n/LocaleProvider'
+import { useEffect } from 'react'
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { Welcome } from '../features/auth/PublicPages'
@@ -15,6 +16,7 @@ import { DeliveryPlansPage } from '../features/modules/DeliveryPlansPage'
 import { ReturnsPage } from '../features/modules/ReturnsPage'
 import { ScenariosPage } from '../features/modules/ScenariosPage'
 import { OptimizationPage } from '../features/optimization/OptimizationPage'
+import { DecisionCenter } from '../features/optimization/DecisionCenter'
 import { NotificationManagement, NotificationsPage } from '../features/notifications/NotificationsPage'
 import { isLoggedIn } from '../services/auth'
 import { LocalizedStatus } from '../i18n/LocaleProvider'
@@ -42,6 +44,7 @@ function Home() {
 }
 
 export default function App() {
+  const {t:localizeUi}=useI18n('biSuite')
   const navigate = useNavigate()
   const location = useLocation()
   useEffect(() => {
@@ -60,7 +63,7 @@ export default function App() {
       <Route path="assistant" element={<Suspense fallback={<LocalizedStatus label="Loading assistant…"/>}><AssistantPage /></Suspense>} />
       <Route path="inventory" element={<InventoryPage />} />
       <Route path="inventory/stock-health" element={<StockHealthPage />} />
-      <Route path="products/units" element={<ModulePage key="units" moduleKey="units" title="Units" />} />
+      <Route path="products/units" element={<ModulePage key="units" moduleKey="units" title={localizeUi("Units")} />} />
       <Route path="products/:id" element={<ProductDetails />} />
       <Route path="price-lists" element={<PricingPage />} />
       <Route path="sales-orders" element={<SalesOrdersPage key="sales-orders" />} />
@@ -72,6 +75,7 @@ export default function App() {
       <Route path="deliveries" element={<DeliveryPlansPage />} />
       <Route path="returns" element={<ReturnsPage />} />
       <Route path="what-if" element={<ScenariosPage />} />
+      <Route path="decision-center" element={<DecisionCenter />} />
       <Route path="operations-research" element={<OptimizationPage />} />
       <Route path="notifications" element={<NotificationsPage />} />
       <Route path="notification-management" element={<NotificationManagement />} />

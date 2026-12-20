@@ -24,7 +24,7 @@ public class ProcurementForecast {
         require(multiple.stripTrailingZeros().scale()<=precision,"Purchase multiple must respect the authorized product unit precision.");
     }
 
-    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING')")
+    @PreAuthorize("hasAnyRole('MANAGER','PURCHASING','SUPER_ADMIN')")
     public ForecastEoqResult evaluate(ForecastEoqRequest request){
         require(request!=null&&request.forecast()!=null&&request.constraints()!=null,"Choose forecast inputs and order assumptions.");
         var f=request.forecast();var c=request.constraints();
@@ -44,7 +44,7 @@ public class ProcurementForecast {
         return new ForecastEoqResult(response,Instant.now(),procurement.eoq(input));
     }
 
-    @PreAuthorize("hasRole('MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER','SUPER_ADMIN')")
     public ForecastPeriodsResult periods(ForecastPeriodsRequest request){
         require(request!=null&&request.forecast()!=null&&request.constraints()!=null,"Choose forecast and period assumptions.");
         var f=request.forecast();var c=request.constraints();int days=request.periodDays();

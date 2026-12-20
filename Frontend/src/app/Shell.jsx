@@ -10,12 +10,13 @@ const groups = [
  {label:'Master data', items:[['/products','Products',Package],['/categories','Categories',ClipboardList],['/suppliers','Suppliers',Building2],['/customers','Customers',Users],['/warehouses','Warehouses',Boxes]]},
  {label:'Operations', items:[['/purchase-orders','Purchase orders',ShoppingCart],['/goods-receipts','Goods receipts',ClipboardList],['/inventory','Inventory',Boxes],['/inventory/stock-health','Stock health',Boxes],['/price-lists','Price lists',ClipboardList],['/sales-orders','Sales orders',ShoppingCart],['/fulfilment','Fulfilment',Truck]]},
  {label:'Finance & delivery', items:[['/invoices','Invoices',Wallet],['/payments','Payments',Wallet],['/deliveries','Delivery plans',Truck],['/vehicles','Vehicles',Truck],['/returns','Returns',RotateCcw]]},
- {label:'Intelligence', items:[['/analytics/intelligence','Business intelligence',ChartNoAxesCombined],['/demand-planning','Demand planning',ChartNoAxesCombined],['/profitability','Profitability',ChartNoAxesCombined],['/what-if','What-if scenarios',BrainCircuit],['/operations-research','Decision Intelligence',Calculator]]},
+ {label:'Intelligence', items:[['/analytics/intelligence','Business intelligence',ChartNoAxesCombined],['/demand-planning','Demand planning',ChartNoAxesCombined],['/profitability','Profitability',ChartNoAxesCombined],['/what-if','What-if scenarios',BrainCircuit]]},
+ {label:'Decision support', items:[['/decision-center','Decision & Optimization Center',Calculator]]},
  {label:'Administration', items:[['/users','Users',Users],['/roles','Roles',ShieldCheck],['/notification-management','Notification management',Bell],['/audit-log','Audit log',Settings]]}
 ]
 
 const menuRoles = {
- '/': ['ADMIN','MANAGER','SUPER_ADMIN'], '/assistant': ['ADMIN','MANAGER','SUPER_ADMIN'],
+ '/': ['ADMIN','MANAGER','SUPER_ADMIN'], '/assistant': ['ADMIN','MANAGER','SUPER_ADMIN','WAREHOUSE','PURCHASING','FINANCE'],
  '/dashboard': ['ADMIN','MANAGER','SUPER_ADMIN','FINANCE','PURCHASING','SALES_REP','WAREHOUSE'],
  '/suppliers': ['ADMIN','MANAGER','PURCHASING','WAREHOUSE','FINANCE','SUPER_ADMIN'],
  '/customers': ['ADMIN','MANAGER','SALES_REP','FINANCE','PURCHASING','SUPER_ADMIN'],
@@ -31,10 +32,11 @@ const menuRoles = {
  '/deliveries': ['MANAGER','DELIVERY','DELIVERY_COORDINATOR','WAREHOUSE','FINANCE','SUPER_ADMIN'],
  '/vehicles': ['MANAGER','DELIVERY_COORDINATOR','SUPER_ADMIN'],
  '/returns': ['MANAGER','FINANCE','WAREHOUSE','SALES_REP','SUPER_ADMIN'],
- '/demand-planning': ['MANAGER','PURCHASING'],
+ '/demand-planning': ['MANAGER','PURCHASING','SUPER_ADMIN','WAREHOUSE'],
  '/profitability': ['MANAGER','FINANCE','SUPER_ADMIN'],
  '/analytics/intelligence': ['MANAGER','FINANCE','SUPER_ADMIN'],
- '/what-if': ['MANAGER'],
+ '/what-if': ['MANAGER','SUPER_ADMIN'],
+ '/decision-center': ['MANAGER','ADMIN','SUPER_ADMIN','PURCHASING','WAREHOUSE','FINANCE'],
  '/operations-research': ['MANAGER','ADMIN','SUPER_ADMIN'],
  '/users': ['ADMIN','SUPER_ADMIN'],
  '/roles': ['ADMIN','SUPER_ADMIN'],
@@ -153,7 +155,7 @@ export function Shell() {
    <div className="page-content" id="workspace-content" tabIndex={-1}>{location.state?.accountCreated&&<p className="procurement-success" role="status">{t('Your account is ready.')}</p>}
     {location.pathname==='/'||canOpen(location.pathname,user?.roles) ? <Outlet context={user}/> : <p role="alert">{t('Your assigned roles do not grant access to this workspace.')}</p>}</div>
    {location.pathname!=='/assistant'&&user?.roles?.some(role=>menuRoles['/assistant'].includes(role))&&<Link to="/assistant" className="assistant-launcher" aria-label={t('Open DistribuMIND Ai Assistant')}><BrainCircuit size={23}/></Link>}
-   <footer className="footer">© 2026 DistribuMind <span>{t('Wholesale & Distribution ERP')}</span></footer>
+   <footer className="footer">{t("© 2026 DistribuMind")+" "}<span>{t('Wholesale & Distribution ERP')}</span></footer>
   </main>
  </div>
 }

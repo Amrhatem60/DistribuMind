@@ -62,6 +62,9 @@ public final class DisposablePostgres implements BeforeAllCallback, AfterAllCall
 
     private static boolean priorityPath(Path path) {
         String cluster = path.getFileName().toString();
+        if (path.endsWith(Path.of("DistribuMind-Next", "artifacts", "academic-priority", "databases", cluster))) {
+            return cluster.matches("stage1-[a-f0-9]{10}") && "55506".equals(System.getenv("E_TEST_DB_PORT"));
+        }
         return path.endsWith(Path.of("DistribuMind-Priority", "artifacts", "academic-priority",
                 "databases", cluster)) && (cluster.startsWith("phase-e-verify-") || cluster.startsWith("invoice-verify-")
                 || cluster.startsWith("bi-verify-")
@@ -87,6 +90,7 @@ public final class DisposablePostgres implements BeforeAllCallback, AfterAllCall
         if (configured.equals("55501")) return 55501;
         if (configured.equals("55502")) return 55502;
         if (configured.equals("55505")) return 55505;
+        if (configured.equals("55506")) return 55506;
         throw new IllegalStateException("Invalid priority PostgreSQL test port");
     }
 
